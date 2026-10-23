@@ -21,7 +21,7 @@ data class ScanProgress(
     val isCompleted: Boolean = false
 )
 
-class LocalAudioScanner(private val context: Context) {
+class LocalAudioScanner(val context: Context) {
 
     fun scanDeviceAudio(onBatchReady: (suspend (List<TrackEntity>) -> Unit)? = null): Flow<ScanProgress> = flow {
         val tracksToInsert = mutableListOf<TrackEntity>()
@@ -132,7 +132,7 @@ class LocalAudioScanner(private val context: Context) {
                 }
 
                 // Parse extra ID3 tags (TBPM, TXXX:TEMPO, TXXX:SUBGENRE, TXXX:PARENT_GENRE) if available
-                val extraTags = parseExtraAudioTags(file)
+                val extraTags = parseExtraAudioTags(contentUri, file)
 
                 // Resolve Genre Hierarchy
                 val genreSource = extraTags.genre ?: rawGenre
@@ -271,7 +271,7 @@ class LocalAudioScanner(private val context: Context) {
                     albumId
                 )
 
-                val extraTags = parseExtraAudioTags(file)
+                val extraTags = parseExtraAudioTags(contentUri, file)
                 val (resolvedParent, resolvedGenre, resolvedSub) = GenreTaxonomy.resolveHierarchy(extraTags.genre)
                 val decade = GenreTaxonomy.computeDecade(if (year > 0) year else null)
 
@@ -328,18 +328,26 @@ class LocalAudioScanner(private val context: Context) {
         val genre: String? = null
     )
 
-    private fun parseExtraAudioTags(file: File): ExtraTags {
-        if (!file.exists() || !file.canRead() || file.length() < 128) {
-            return ExtraTags()
-        }
-
+    private fun parseExtraAudioTags(contentUri: Uri, file: File? = null): ExtraTags {
         var tempo: String? = null
         var subGenre: String? = null
         var parentGenre: String? = null
         var genre: String? = null
 
         try {
-            java.io.FileInputStream(file).use { fis ->
+            val inputStream = try {
+                context.contentResolver.openInputStream(contentUri)
+            } catch (_: Exception) {
+                null
+            } ?: if (file != null && file.exists() && file.canRead() && file.length() >= 128) {
+                try {
+                    java.io.FileInputStream(file)
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
+
+            inputStream?.use { fis ->
                 val header = ByteArray(10)
                 if (fis.read(header) < 10) return ExtraTags()
 

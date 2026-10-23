@@ -42,10 +42,18 @@ const state = {
   playerView: "home",
   activePlaylistId: null,
   activeFilterValue: null,
+  activeMixId: null,
+  activeMixCategoryFilter: "all",
+  smartMixes: { style_mixes: [], mood_mixes: [], decade_mixes: [], all_mixes: [] },
+  activeRadioStation: null,
   playlists: [],
   queue: [],
   contextTrack: null,
-  playHistory: []
+  playHistory: [],
+  sleepTimerMinutes: 0,
+  sleepTimerRemainingSeconds: 0,
+  sleepTimerInterval: null,
+  isSleepTimerFading: false
 };
 window.state = state;
 let analysisCompleteAudioContext = null;
@@ -188,6 +196,7 @@ const playerModeView = document.getElementById("playerModeView");
 
 // Spotify Player Elements
 const spNavHomeBtn = document.getElementById("spNavHomeBtn");
+const spNavMixesBtn = document.getElementById("spNavMixesBtn");
 const spNavAllTracksBtn = document.getElementById("spNavAllTracksBtn");
 const spNavLikedBtn = document.getElementById("spNavLikedBtn");
 const spLikedCountBadge = document.getElementById("spLikedCountBadge");
@@ -203,6 +212,7 @@ const spContentScroll = document.getElementById("spContentScroll");
 // Player Bar Extra Buttons
 const playerLikeBtn = document.getElementById("playerLikeBtn");
 const playerLikeIcon = document.getElementById("playerLikeIcon");
+const playerRadioBtn = document.getElementById("playerRadioBtn");
 
 // Queue Elements
 const navQueueBtn = document.getElementById("navQueueBtn");
@@ -223,6 +233,7 @@ const newPlaylistDescInput = document.getElementById("newPlaylistDescInput");
 
 // Floating Context Menu
 const spContextMenu = document.getElementById("spContextMenu");
+const ctxStartRadio = document.getElementById("ctxStartRadio");
 const ctxPlayNext = document.getElementById("ctxPlayNext");
 const ctxAddToQueue = document.getElementById("ctxAddToQueue");
 const ctxToggleLike = document.getElementById("ctxToggleLike");
@@ -427,6 +438,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initAudio();
   initEventListeners();
   initPlayerMode();
+  initSyncControls();
   loadInitialData();
 });
 
@@ -1009,9 +1021,10 @@ function resetNormalizationForNewTrack() {
 }
 
 function setPlayerVolume(vol) {
-  state.audio.volume = vol;
+  const safeVol = Math.max(0, Math.min(1, isNaN(vol) ? 0 : vol));
+  state.audio.volume = safeVol;
   if (masterGainNode && audioCtx) {
-    masterGainNode.gain.setValueAtTime(vol, audioCtx.currentTime);
+    masterGainNode.gain.setValueAtTime(safeVol, audioCtx.currentTime);
   }
 }
 
@@ -1085,12 +1098,16 @@ function initAudio() {
 
   if (playerVolumeBar) {
     const initVol = playerVolumeBar.value ? parseFloat(playerVolumeBar.value) : 0.8;
+    state.previousVolume = initVol;
     updateVolumeSliderFill(initVol);
     playerVolumeBar.addEventListener("input", (e) => {
       const val = parseFloat(e.target.value);
       setPlayerVolume(val);
       updateVolumeSliderFill(val);
       state.isMuted = val === 0;
+      if (!state.isSleepTimerFading && val > 0) {
+        state.previousVolume = val;
+      }
       if (state.isMuted) {
         volIconSvg.outerHTML = ICONS.volumeX;
       } else {
@@ -1118,11 +1135,34 @@ function initAudio() {
         updateProgressSliderFill(pct);
         playerCurrentTime.textContent = formatTime(state.audio.currentTime);
         playerTotalTime.textContent = formatTime(state.audio.duration);
+
+        // Smooth 5-second fade-out before end of current track
+        if (state.sleepTimerMinutes === -1) {
+          const rem = state.audio.duration - state.audio.currentTime;
+          if (rem <= 5.0 && rem > 0) {
+            state.isSleepTimerFading = true;
+            const factor = Math.max(0, rem / 5.0);
+            const baseVol = state.sleepTimerBaseVolume ?? state.previousVolume ?? 0.8;
+            setPlayerVolume(baseVol * factor);
+          }
+        }
       }
     });
 
     state.audio.addEventListener("ended", () => {
       updateProgressSliderFill(0);
+
+      if (state.sleepTimerMinutes === -1) {
+        const baseVol = state.sleepTimerBaseVolume ?? state.previousVolume ?? 0.8;
+        setPlayerVolume(baseVol);
+        setSleepTimer(0);
+        state.isPlaying = false;
+        updatePlayButtonUI();
+        if (state.appMode === "player") updatePlayerPlayingStateUI();
+        showToast(t("sleep_timer_expired_toast"), "info");
+        return;
+      }
+
       if (state.loopMode === "one") {
         state.audio.currentTime = 0;
         state.audio.play();
@@ -1141,6 +1181,183 @@ function initAudio() {
       state.isPlaying = false;
       updatePlayButtonUI();
       if (state.appMode === "player") updatePlayerPlayingStateUI();
+    });
+  }
+
+  // Sleep Timer Dropdown & Presets
+  const sleepTimerBtn = document.getElementById("playerSleepTimerBtn");
+  const sleepTimerDropdown = document.getElementById("sleepTimerDropdown");
+  if (sleepTimerBtn && sleepTimerDropdown) {
+    sleepTimerBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const isVisible = sleepTimerDropdown.style.display !== "none";
+      sleepTimerDropdown.style.display = isVisible ? "none" : "flex";
+    });
+
+    sleepTimerDropdown.querySelectorAll(".sleep-timer-item").forEach(item => {
+      item.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const min = parseInt(item.getAttribute("data-minutes"), 10);
+        setSleepTimer(min);
+        sleepTimerDropdown.style.display = "none";
+      });
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!sleepTimerBtn.contains(e.target) && !sleepTimerDropdown.contains(e.target)) {
+        sleepTimerDropdown.style.display = "none";
+      }
+    });
+  }
+}
+
+// Spotify-Style Sleep Timer with 5-Second Gentle Audio Fade-out
+function setSleepTimer(minutes) {
+  if (state.sleepTimerInterval) {
+    clearInterval(state.sleepTimerInterval);
+    state.sleepTimerInterval = null;
+  }
+
+  const btn = document.getElementById("playerSleepTimerBtn");
+  const badge = document.getElementById("sleepTimerBadge");
+  const dropdown = document.getElementById("sleepTimerDropdown");
+
+  if (dropdown) {
+    dropdown.querySelectorAll(".sleep-timer-item").forEach(item => {
+      const m = parseInt(item.getAttribute("data-minutes"), 10);
+      item.classList.toggle("active", m === minutes);
+    });
+  }
+
+  if (minutes === 0) {
+    state.sleepTimerMinutes = 0;
+    state.sleepTimerRemainingSeconds = 0;
+    if (btn) {
+      btn.classList.remove("active-timer");
+      btn.title = t("sleep_timer_tip");
+    }
+    if (badge) badge.style.display = "none";
+    if (state.isSleepTimerFading) {
+      const restoreVol = state.sleepTimerBaseVolume ?? state.previousVolume ?? 0.8;
+      setPlayerVolume(restoreVol);
+    }
+    state.isSleepTimerFading = false;
+    return;
+  }
+
+  // Capture user's current volume before fade begins
+  const currentVol = (!state.isMuted && playerVolumeBar && playerVolumeBar.value)
+    ? parseFloat(playerVolumeBar.value)
+    : (state.previousVolume || 0.8);
+  state.sleepTimerBaseVolume = currentVol;
+  state.isSleepTimerFading = false;
+  state.sleepTimerMinutes = minutes;
+
+  if (btn) btn.classList.add("active-timer");
+
+  if (minutes === -1) {
+    // End of current track mode
+    state.sleepTimerRemainingSeconds = -1;
+    if (badge) {
+      badge.textContent = "Track";
+      badge.style.display = "inline-block";
+    }
+    if (btn) btn.title = `Sleep Timer: ${t("sleep_timer_end_of_track")}`;
+    showToast(t("sleep_timer_set_toast", { time: t("sleep_timer_end_of_track") }), "info");
+    return;
+  }
+
+  state.sleepTimerRemainingSeconds = minutes * 60;
+  if (badge) {
+    badge.textContent = `${minutes}m`;
+    badge.style.display = "inline-block";
+  }
+  showToast(t("sleep_timer_set_toast", { time: `${minutes}m` }), "info");
+
+  state.sleepTimerInterval = setInterval(() => {
+    if (state.sleepTimerRemainingSeconds > 0) {
+      state.sleepTimerRemainingSeconds--;
+
+      if (badge) {
+        const m = Math.ceil(state.sleepTimerRemainingSeconds / 60);
+        badge.textContent = m > 0 ? `${m}m` : `${state.sleepTimerRemainingSeconds}s`;
+      }
+      if (btn) {
+        btn.title = `Sleep Timer: ${formatStopwatch(state.sleepTimerRemainingSeconds)} remaining`;
+      }
+
+      // Smooth 5-second fade-out before stopping playback
+      if (state.sleepTimerRemainingSeconds <= 5 && state.sleepTimerRemainingSeconds > 0) {
+        state.isSleepTimerFading = true;
+        const factor = state.sleepTimerRemainingSeconds / 5.0;
+        const base = state.sleepTimerBaseVolume ?? state.previousVolume ?? 0.8;
+        setPlayerVolume(base * factor);
+      }
+
+      if (state.sleepTimerRemainingSeconds <= 0) {
+        clearInterval(state.sleepTimerInterval);
+        state.sleepTimerInterval = null;
+        if (state.audio) {
+          state.audio.pause();
+        }
+        state.isPlaying = false;
+        updatePlayButtonUI();
+        if (state.appMode === "player") updatePlayerPlayingStateUI();
+        const base = state.sleepTimerBaseVolume ?? state.previousVolume ?? 0.8;
+        setPlayerVolume(base);
+        setSleepTimer(0);
+        showToast(t("sleep_timer_expired_toast"), "info");
+      }
+    }
+  }, 1000);
+}
+
+// Android & Likes Two-Way Sync Controls
+function initSyncControls() {
+  const exportMetaBtn = document.getElementById("exportMetadataBtn");
+  if (exportMetaBtn) {
+    exportMetaBtn.addEventListener("click", () => {
+      window.location.href = "/api/export-metadata?download=true";
+      showToast(t("sync_exported_meta_toast"), "success");
+    });
+  }
+
+  const exportLikesBtn = document.getElementById("exportLikesBtn");
+  if (exportLikesBtn) {
+    exportLikesBtn.addEventListener("click", () => {
+      window.location.href = "/api/export-likes?download=true";
+      const likedCount = (state.tracks || []).filter(t => t.is_liked).length;
+      showToast(t("sync_exported_likes_toast", { n: likedCount }), "success");
+    });
+  }
+
+  const importLikesInput = document.getElementById("importLikesFileInput");
+  if (importLikesInput) {
+    importLikesInput.addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const data = JSON.parse(text);
+        const res = await fetch("/api/import-likes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data)
+        });
+        const json = await res.json();
+        if (json.status === "success") {
+          showToast(t("sync_imported_likes_toast", { n: json.updated || json.matched }), "success");
+          if (typeof fetchTracks === "function") {
+            await fetchTracks();
+          }
+        } else {
+          showToast(`Import failed: ${json.detail || "Error"}`, "error");
+        }
+      } catch (err) {
+        showToast(`Import failed: ${err.message}`, "error");
+      } finally {
+        importLikesInput.value = "";
+      }
     });
   }
 }
@@ -1173,8 +1390,10 @@ function playTrack(track) {
     playerTitle.title = track.title || track.file_name;
   }
   if (playerArtist) {
-    playerArtist.textContent = track.artist || "—";
-    playerArtist.title = track.artist || "—";
+    const artistName = track.artist || "—";
+    const yearStr = track.release_year ? ` · ${track.release_year}` : "";
+    playerArtist.textContent = artistName + yearStr;
+    playerArtist.title = artistName + (track.release_year ? ` (${track.release_year})` : "");
   }
 
   if (playerCover) {
@@ -1388,6 +1607,7 @@ async function fetchTaxonomies() {
     renderRailDecades();
     renderRailParentGenres();
     renderTaxonomyDropdowns();
+    loadSmartMixes();
   } catch (err) {
     console.error("Error fetching taxonomies:", err);
   }
@@ -1606,9 +1826,20 @@ function renderTracks() {
       ? `<span class="chip-genre chip-clickable ${isGenreActive ? 'chip-active' : ''}" data-filter-genre="${escapeHtml(track.genre)}" title="${t('chip_search_tip', { genre: track.genre })}">${escapeHtml(track.genre)}</span>`
       : `<span style="color:var(--text-3); font-size:11px;">—</span>`;
 
-    const subgenreChip = track.sub_genre
-      ? `<span class="chip-subgenre chip-clickable ${isSubActive ? 'chip-active' : ''}" data-filter-genre="${escapeHtml(track.sub_genre)}" title="${t('chip_search_tip', { genre: track.sub_genre })}">${escapeHtml(track.sub_genre)}</span>`
+    const secondaryStyles = Array.isArray(track.styles) && track.styles.length > 1
+      ? track.styles.slice(1)
+      : (track.sub_genre ? String(track.sub_genre).split(",").map(s => s.trim()).filter(Boolean) : []);
+
+    const subgenreChip = secondaryStyles.length > 0
+      ? secondaryStyles.map(st => {
+          const isStActive = activeSearch && activeSearch === st.toLowerCase();
+          return `<span class="chip-subgenre chip-clickable ${isStActive ? 'chip-active' : ''}" data-filter-genre="${escapeHtml(st)}" title="${t('chip_search_tip', { genre: st })}">${escapeHtml(st)}</span>`;
+        }).join(" ")
       : `<span style="color:var(--text-3); font-size:11px;">—</span>`;
+
+    const moodChips = Array.isArray(track.mood) && track.mood.length > 0
+      ? `<div style="display:flex; flex-wrap:wrap; gap:3px; margin-top:3px;">${track.mood.map(m => `<span class="chip-mood chip-clickable" data-filter-genre="${escapeHtml(m)}" style="font-size:10px; padding:1px 5px; border-radius:4px; background:rgba(168,85,247,0.14); color:#c084fc; border:1px solid rgba(168,85,247,0.3); cursor:pointer;">✨ ${escapeHtml(m)}</span>`).join("")}</div>`
+      : "";
 
     // Artwork
     const artContent = track.has_cover
@@ -1652,6 +1883,7 @@ function renderTracks() {
         </td>
         <td>
           <span class="track-bpm">${escapeHtml(track.tempo || '—')}</span>
+          ${moodChips}
         </td>
         <td>
           <div class="status-cell">
@@ -2563,8 +2795,12 @@ async function handleBatchApplySelected() {
 
 // Edit Modal
 window.handleEditTrack = function(id) {
-  const t = state.tracks.find(x => x.id === id);
+  const t = state.tracks.find(x => x.id === id) || (state.allTracks || []).find(x => x.id === id);
   if (!t) return;
+
+  const stylesArr = Array.isArray(t.styles) && t.styles.length > 0
+    ? t.styles
+    : [t.genre, ...(t.sub_genre ? String(t.sub_genre).split(",").map(s => s.trim()) : [])].filter(Boolean);
 
   document.getElementById("editTrackId").value = t.id;
   document.getElementById("editTitle").value = t.title || "";
@@ -2572,8 +2808,12 @@ window.handleEditTrack = function(id) {
   document.getElementById("editYear").value = t.release_year || "";
   document.getElementById("editDecade").value = t.decade || "";
   document.getElementById("editParentGenre").value = t.parent_genre || "";
-  document.getElementById("editGenre").value = t.genre || "";
-  document.getElementById("editSubGenre").value = t.sub_genre || "";
+  document.getElementById("editGenre").value = stylesArr[0] || t.genre || "";
+  document.getElementById("editSubGenre").value = stylesArr.length > 1 ? stylesArr.slice(1).join(", ") : (t.sub_genre || "");
+  const editMoodInput = document.getElementById("editMood");
+  if (editMoodInput) {
+    editMoodInput.value = Array.isArray(t.mood) ? t.mood.join(", ") : (t.mood || "");
+  }
   document.getElementById("editTempo").value = t.tempo || "";
   document.getElementById("editTagsInput").value = (t.tags || []).join(", ");
 
@@ -2593,6 +2833,14 @@ async function saveEditTrack(writeToFile) {
   const id = parseInt(document.getElementById("editTrackId").value);
   const tagsArr = document.getElementById("editTagsInput").value.split(",").map(s => s.trim()).filter(Boolean);
   const yr = document.getElementById("editYear").value ? parseInt(document.getElementById("editYear").value) : null;
+  const primaryGenre = document.getElementById("editGenre").value.trim();
+  const subGenreRaw = document.getElementById("editSubGenre").value.trim();
+  const subStyles = subGenreRaw ? subGenreRaw.split(",").map(s => s.trim()).filter(Boolean) : [];
+  const stylesArr = [primaryGenre, ...subStyles].filter(Boolean).slice(0, 4);
+  const editMoodInput = document.getElementById("editMood");
+  const moodArr = editMoodInput && editMoodInput.value
+    ? editMoodInput.value.split(",").map(s => s.trim()).filter(Boolean).slice(0, 2)
+    : [];
 
   const payload = {
     title: document.getElementById("editTitle").value.trim(),
@@ -2600,8 +2848,10 @@ async function saveEditTrack(writeToFile) {
     release_year: yr,
     decade: document.getElementById("editDecade").value.trim(),
     parent_genre: document.getElementById("editParentGenre").value.trim(),
-    genre: document.getElementById("editGenre").value.trim(),
-    sub_genre: document.getElementById("editSubGenre").value.trim(),
+    genre: stylesArr[0] || primaryGenre,
+    sub_genre: stylesArr.length > 1 ? stylesArr.slice(1).join(", ") : (subGenreRaw || null),
+    styles: stylesArr,
+    mood: moodArr,
     tempo: document.getElementById("editTempo").value.trim() || null,
     tags: tagsArr
   };
@@ -2952,6 +3202,7 @@ function initPlayerMode() {
   // Navigation sidebar buttons
   const navBtns = [
     { btn: spNavHomeBtn, view: "home" },
+    { btn: spNavMixesBtn, view: "mixes" },
     { btn: spNavAllTracksBtn, view: "all-tracks" },
     { btn: spNavLikedBtn, view: "liked" },
     { btn: spNavArtistsBtn, view: "artists" },
@@ -2966,6 +3217,7 @@ function initPlayerMode() {
         state.playerView = view;
         state.activePlaylistId = null;
         state.activeFilterValue = null;
+        state.activeMixId = null;
         updatePlayerNavActive();
         renderPlayerView(true);
       });
@@ -2977,6 +3229,17 @@ function initPlayerMode() {
     playerLikeBtn.addEventListener("click", () => {
       if (state.currentPlayingTrack) {
         toggleTrackLike(state.currentPlayingTrack.id);
+      }
+    });
+  }
+
+  // Song Radio button in audio player bar
+  if (playerRadioBtn) {
+    playerRadioBtn.addEventListener("click", () => {
+      if (state.currentPlayingTrack) {
+        startSongRadio(state.currentPlayingTrack.id);
+      } else {
+        showToast("Putar lagu terlebih dahulu untuk memulai Song Radio", "info");
       }
     });
   }
@@ -3007,6 +3270,15 @@ function initPlayerMode() {
   }
 
   // Floating Context Menu Handlers
+  if (ctxStartRadio) {
+    ctxStartRadio.addEventListener("click", () => {
+      const trk = state.contextTrack;
+      hideContextMenu();
+      if (trk) {
+        startSongRadio(trk.id);
+      }
+    });
+  }
   if (ctxPlayNext) {
     ctxPlayNext.addEventListener("click", () => {
       if (state.contextTrack) {
@@ -3080,6 +3352,7 @@ function switchAppMode(mode) {
 
   if (mode === "player") {
     loadPlaylists();
+    loadSmartMixes();
     updatePlayerNavActive();
     renderPlayerView(false);
     renderQueueUI();
@@ -3091,6 +3364,7 @@ function switchAppMode(mode) {
 function updatePlayerNavActive() {
   const navMap = {
     "home": spNavHomeBtn,
+    "mixes": spNavMixesBtn,
     "all-tracks": spNavAllTracksBtn,
     "liked": spNavLikedBtn,
     "artists": spNavArtistsBtn,
@@ -3100,7 +3374,10 @@ function updatePlayerNavActive() {
     "tempo": spNavTempoBtn
   };
   Object.keys(navMap).forEach(v => {
-    if (navMap[v]) navMap[v].classList.toggle("active", state.playerView === v && !state.activePlaylistId);
+    if (navMap[v]) {
+      const isMatch = (state.playerView === v || (v === "mixes" && (state.playerView === "mix-detail" || state.playerView === "radio-detail"))) && !state.activePlaylistId;
+      navMap[v].classList.toggle("active", isMatch);
+    }
   });
   if (spPlaylistList) {
     spPlaylistList.querySelectorAll(".sp-playlist-item").forEach(item => {
@@ -3402,6 +3679,154 @@ function showAddToPlaylistSubmenu(track, e) {
   hideContextMenu();
 }
 
+async function loadSmartMixes() {
+  try {
+    const res = await fetch("/api/smart-mixes");
+    if (res.ok) {
+      state.smartMixes = await res.json();
+      if (state.appMode === "player" && (state.playerView === "home" || state.playerView === "mixes" || state.playerView === "mix-detail")) {
+        renderPlayerView(false);
+      }
+    }
+  } catch (err) {
+    console.warn("Failed loading smart mixes:", err);
+  }
+}
+window.loadSmartMixes = loadSmartMixes;
+
+function buildMixMosaicArtHtml(mix) {
+  const previews = (mix.preview_tracks || []).filter(t => t.has_cover);
+  const g0 = (mix.gradient && mix.gradient[0]) || "#6366f1";
+  const g1 = (mix.gradient && mix.gradient[1]) || "#a855f7";
+
+  if (previews.length >= 4) {
+    return `
+      <div class="sp-mosaic-grid" style="display:grid; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; width:100%; height:100%; position:relative;">
+        ${previews.slice(0, 4).map(p => `<img src="${getTrackCoverUrl(p.id, p.cover_v)}" loading="lazy" decoding="async" style="width:100%; height:100%; object-fit:cover; display:block;" alt="">`).join("")}
+        ${mix.badge ? `<span style="position:absolute; top:8px; left:8px; background:rgba(10,14,23,0.82); backdrop-filter:blur(6px); color:#fff; font-size:10px; font-weight:700; padding:2px 7px; border-radius:99px; border:1px solid rgba(255,255,255,0.15);">${escapeHtml(mix.badge)}</span>` : ""}
+      </div>
+    `;
+  }
+  if (previews.length >= 1) {
+    const p = previews[0];
+    return `
+      <div style="width:100%; height:100%; position:relative; background:linear-gradient(135deg, ${g0}, ${g1});">
+        <img src="${getTrackCoverUrl(p.id, p.cover_v)}" loading="lazy" decoding="async" style="width:100%; height:100%; object-fit:cover; display:block;" alt="">
+        ${mix.badge ? `<span style="position:absolute; top:8px; left:8px; background:rgba(10,14,23,0.82); backdrop-filter:blur(6px); color:#fff; font-size:10px; font-weight:700; padding:2px 7px; border-radius:99px; border:1px solid rgba(255,255,255,0.15);">${escapeHtml(mix.badge)}</span>` : ""}
+      </div>
+    `;
+  }
+  return `
+    <div style="width:100%; height:100%; background:linear-gradient(135deg, ${g0}, ${g1}); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:12px; text-align:center; position:relative;">
+      ${mix.badge ? `<span style="position:absolute; top:8px; left:8px; background:rgba(0,0,0,0.35); color:#fff; font-size:10px; font-weight:700; padding:2px 7px; border-radius:99px;">${escapeHtml(mix.badge)}</span>` : ""}
+      <div style="font-size:18px; font-weight:800; color:#fff; line-height:1.2; text-shadow:0 2px 8px rgba(0,0,0,0.35);">${escapeHtml(mix.filter_value || mix.name)}</div>
+    </div>
+  `;
+}
+
+function buildSmartMixCardHtml(mix) {
+  const safeId = escapeHtml(mix.id);
+  return `
+    <div class="sp-card" onclick="openSmartMixView('${safeId}')">
+      <div class="sp-card-art-wrap">
+        <div class="sp-card-art">${buildMixMosaicArtHtml(mix)}</div>
+        <button class="sp-card-play-btn" onclick="event.stopPropagation(); playSmartMixById('${safeId}')" title="Putar ${escapeHtml(mix.name)}">
+          ${ICONS.play}
+        </button>
+      </div>
+      <div class="sp-card-meta">
+        <span class="sp-card-title">${escapeHtml(mix.name)}</span>
+        <span class="sp-card-sub" title="${escapeHtml(mix.description || mix.subtitle || '')}">${escapeHtml(mix.subtitle || "")}</span>
+      </div>
+    </div>
+  `;
+}
+
+function openSmartMixView(mixId) {
+  state.activeMixId = mixId;
+  state.activePlaylistId = null;
+  state.playerView = "mix-detail";
+  updatePlayerNavActive();
+  renderPlayerView(true);
+}
+window.openSmartMixView = openSmartMixView;
+
+function openSmartMixCatalog(category = "all") {
+  state.activeMixCategoryFilter = category;
+  state.activePlaylistId = null;
+  state.playerView = "mixes";
+  updatePlayerNavActive();
+  renderPlayerView(true);
+}
+window.openSmartMixCatalog = openSmartMixCatalog;
+
+function playSmartMixById(mixId, shuffle = false) {
+  const allMixes = (state.smartMixes && state.smartMixes.all_mixes) || [];
+  const mix = allMixes.find(m => m.id === mixId);
+  if (!mix || !mix.tracks || mix.tracks.length === 0) return;
+  const list = [...mix.tracks];
+  if (shuffle) {
+    state.isShuffle = true;
+    if (playerShuffleToggleBtn) playerShuffleToggleBtn.classList.add("active");
+    list.sort(() => Math.random() - 0.5);
+  }
+  playTrack(list[0]);
+  state.queue = list.slice(1);
+  renderQueueUI();
+  showToast(`Memutar ${mix.name} (${list.length} lagu)`, "ok");
+}
+window.playSmartMixById = playSmartMixById;
+
+async function saveSmartMixAsPlaylist(mixId) {
+  const allMixes = (state.smartMixes && state.smartMixes.all_mixes) || [];
+  const mix = mixId === "__radio__" ? state.activeRadioStation : allMixes.find(m => m.id === mixId);
+  if (!mix || !mix.tracks || mix.tracks.length === 0) return;
+  try {
+    const res = await fetch("/api/playlists", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: mix.name,
+        description: mix.description || mix.subtitle || "Dibuat otomatis dari Smart Mix SoundScope"
+      })
+    });
+    if (!res.ok) throw new Error("Gagal membuat playlist");
+    const created = await res.json();
+    const pid = created.id;
+    await addTracksToPlaylist(pid, mix.tracks.map(t => t.id));
+    await loadPlaylists();
+    openPlaylistView(pid);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+window.saveSmartMixAsPlaylist = saveSmartMixAsPlaylist;
+
+async function startSongRadio(trackId) {
+  try {
+    const res = await fetch(`/api/radio/${trackId}?limit=30`);
+    if (!res.ok) throw new Error("Gagal membuat Song Radio");
+    const radio = await res.json();
+    state.activeRadioStation = radio;
+    if (radio.tracks && radio.tracks.length > 0) {
+      playTrack(radio.tracks[0]);
+      state.queue = radio.tracks.slice(1);
+      renderQueueUI();
+      showToast(`📻 Memulai ${radio.name} (${radio.tracks.length} lagu serupa)`, "ok");
+    }
+    if (state.appMode !== "player") {
+      switchAppMode("player");
+    }
+    state.playerView = "radio-detail";
+    state.activePlaylistId = null;
+    updatePlayerNavActive();
+    renderPlayerView(true);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+window.startSongRadio = startSongRadio;
+
 // --- View Renderers for Player Mode ---
 function renderPlayerView(resetScroll = false) {
   if (!spContentScroll) return;
@@ -3410,6 +3835,15 @@ function renderPlayerView(resetScroll = false) {
   switch (state.playerView) {
     case "home":
       renderPlayerHomeView();
+      break;
+    case "mixes":
+      renderSmartMixesCatalogView();
+      break;
+    case "mix-detail":
+      renderSmartMixDetailView(state.activeMixId);
+      break;
+    case "radio-detail":
+      renderRadioDetailView();
       break;
     case "all-tracks":
       renderPlayerAllTracksView();
@@ -3467,6 +3901,9 @@ function renderPlayerHomeView() {
   }
 
   const quickPicks = state.tracks.slice(0, 6);
+  const styleMixes = (state.smartMixes && state.smartMixes.style_mixes) || [];
+  const moodMixes = (state.smartMixes && state.smartMixes.mood_mixes) || [];
+  const decadeMixes = (state.smartMixes && state.smartMixes.decade_mixes) || [];
 
   const albumMap = {};
   state.tracks.forEach(trk => {
@@ -3487,7 +3924,15 @@ function renderPlayerHomeView() {
   if (quickPicks.length > 0) {
     quickPicksHtml = `
       <div class="sp-hero">
-        <h2 class="sp-hero-title">${greeting}</h2>
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+          <h2 class="sp-hero-title" style="margin:0;">${greeting}</h2>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="filter-chip active" onclick="openSmartMixCatalog('all')" style="cursor:pointer;">✨ Koleksi Smart Mix (${(state.smartMixes.all_mixes || []).length})</button>
+            <button class="filter-chip" onclick="openSmartMixCatalog('style')" style="cursor:pointer;">🎛️ Genre & Style</button>
+            <button class="filter-chip" onclick="openSmartMixCatalog('mood')" style="cursor:pointer;">🌙 Mood & Vibe</button>
+            <button class="filter-chip" onclick="openSmartMixCatalog('decade')" style="cursor:pointer;">⏳ Mesin Waktu</button>
+          </div>
+        </div>
         <div class="sp-quick-grid">
           ${quickPicks.map(trk => {
             const art = trk.has_cover
@@ -3515,6 +3960,42 @@ function renderPlayerHomeView() {
         <h2 class="sp-hero-title">${greeting}</h2>
         <p style="color:var(--text-3); font-size:13px;">Belum ada lagu yang dimuat. Gunakan tombol Scan untuk memindai lagu dari folder Anda.</p>
       </div>
+    `;
+  }
+
+  let styleMixesSectionHtml = "";
+  if (styleMixes.length > 0) {
+    styleMixesSectionHtml = `
+      <section>
+        <div class="sp-section-header">
+          <div>
+            <h3 class="sp-section-title">Mix Style & Genre Untukmu</h3>
+            <span style="font-size:12px; color:var(--text-3);">Diracik otomatis dari multi-subgenre di katalog lokalmu</span>
+          </div>
+          <button class="btn-text-dim" onclick="openSmartMixCatalog('style')">Lihat Semua (${styleMixes.length})</button>
+        </div>
+        <div class="sp-card-grid">
+          ${styleMixes.slice(0, 6).map(m => buildSmartMixCardHtml(m)).join("")}
+        </div>
+      </section>
+    `;
+  }
+
+  let moodMixesSectionHtml = "";
+  if (moodMixes.length > 0) {
+    moodMixesSectionHtml = `
+      <section>
+        <div class="sp-section-header">
+          <div>
+            <h3 class="sp-section-title">Suasana & Mood (Vibe Mixes)</h3>
+            <span style="font-size:12px; color:var(--text-3);">Pilih playlist instan sesuai aktivitas dan suasana hati</span>
+          </div>
+          <button class="btn-text-dim" onclick="openSmartMixCatalog('mood')">Lihat Semua (${moodMixes.length})</button>
+        </div>
+        <div class="sp-card-grid">
+          ${moodMixes.slice(0, 6).map(m => buildSmartMixCardHtml(m)).join("")}
+        </div>
+      </section>
     `;
   }
 
@@ -3552,38 +4033,312 @@ function renderPlayerHomeView() {
     `;
   }
 
-  let decadesSectionHtml = `
-    <section>
-      <div class="sp-section-header">
-        <h3 class="sp-section-title">${t("pm_nav_decades")}</h3>
-        <button class="btn-text-dim" onclick="navigateToPlayerView('decades')">Lihat Semua</button>
-      </div>
-      <div class="sp-card-grid">
-        ${decades.slice(0, 6).map(dec => {
-          const decCount = state.tracks.filter(tr => tr.decade === dec).length;
-          return `
-            <div class="sp-card" style="background: linear-gradient(135deg, rgba(245, 158, 11, 0.12), #141822);" onclick="openFilteredView('decade', '${dec}')">
-              <div class="sp-card-art-wrap" style="background: radial-gradient(circle, rgba(245,158,11,0.2), #0b0f19); display:flex; align-items:center; justify-content:center;">
-                <div style="font-size:24px; font-weight:800; color:var(--accent);">${dec}</div>
-                <button class="sp-card-play-btn" onclick="event.stopPropagation(); playFilteredList('decade', '${dec}')" title="Putar Dekade ${dec}">
-                  ${ICONS.play}
-                </button>
+  let decadesSectionHtml = "";
+  if (decadeMixes.length > 0) {
+    decadesSectionHtml = `
+      <section>
+        <div class="sp-section-header">
+          <div>
+            <h3 class="sp-section-title">Mesin Waktu Dekade</h3>
+            <span style="font-size:12px; color:var(--text-3);">Jelajahi koleksi lagu lintas era</span>
+          </div>
+          <button class="btn-text-dim" onclick="openSmartMixCatalog('decade')">Lihat Semua (${decadeMixes.length})</button>
+        </div>
+        <div class="sp-card-grid">
+          ${decadeMixes.slice(0, 6).map(m => buildSmartMixCardHtml(m)).join("")}
+        </div>
+      </section>
+    `;
+  } else {
+    decadesSectionHtml = `
+      <section>
+        <div class="sp-section-header">
+          <h3 class="sp-section-title">${t("pm_nav_decades")}</h3>
+          <button class="btn-text-dim" onclick="navigateToPlayerView('decades')">Lihat Semua</button>
+        </div>
+        <div class="sp-card-grid">
+          ${decades.slice(0, 6).map(dec => {
+            const decCount = state.tracks.filter(tr => tr.decade === dec).length;
+            return `
+              <div class="sp-card" style="background: linear-gradient(135deg, rgba(245, 158, 11, 0.12), #141822);" onclick="openFilteredView('decade', '${dec}')">
+                <div class="sp-card-art-wrap" style="background: radial-gradient(circle, rgba(245,158,11,0.2), #0b0f19); display:flex; align-items:center; justify-content:center;">
+                  <div style="font-size:24px; font-weight:800; color:var(--accent);">${dec}</div>
+                  <button class="sp-card-play-btn" onclick="event.stopPropagation(); playFilteredList('decade', '${dec}')" title="Putar Dekade ${dec}">
+                    ${ICONS.play}
+                  </button>
+                </div>
+                <div class="sp-card-meta">
+                  <span class="sp-card-title">${dec} Hits</span>
+                  <span class="sp-card-sub">${decCount} lagu dalam koleksi</span>
+                </div>
               </div>
-              <div class="sp-card-meta">
-                <span class="sp-card-title">${dec} Hits</span>
-                <span class="sp-card-sub">${decCount} lagu dalam koleksi</span>
-              </div>
-            </div>
-          `;
-        }).join("")}
-      </div>
-    </section>
-  `;
+            `;
+          }).join("")}
+        </div>
+      </section>
+    `;
+  }
 
   spContentScroll.innerHTML = `
     ${quickPicksHtml}
-    ${albumsSectionHtml}
+    ${styleMixesSectionHtml}
+    ${moodMixesSectionHtml}
     ${decadesSectionHtml}
+    ${albumsSectionHtml}
+  `;
+}
+
+// 1B. Dedicated Smart Mixes & Playlists Catalog View
+function renderSmartMixesCatalogView() {
+  if (!spContentScroll) return;
+  const cat = state.activeMixCategoryFilter || "all";
+  const styleMixes = (state.smartMixes && state.smartMixes.style_mixes) || [];
+  const moodMixes = (state.smartMixes && state.smartMixes.mood_mixes) || [];
+  const decadeMixes = (state.smartMixes && state.smartMixes.decade_mixes) || [];
+  const customPlaylists = state.playlists || [];
+
+  const pills = [
+    { id: "all", label: "Semua Koleksi", count: styleMixes.length + moodMixes.length + decadeMixes.length + customPlaylists.length },
+    { id: "style", label: "🎛️ Genre & Style", count: styleMixes.length },
+    { id: "mood", label: "🌙 Mood & Vibe", count: moodMixes.length },
+    { id: "decade", label: "⏳ Dekade / Era", count: decadeMixes.length },
+    { id: "custom", label: "📁 Playlist Pribadi", count: customPlaylists.length }
+  ];
+
+  const pillsHtml = `
+    <div class="sp-filter-strip-container" style="margin-bottom:18px;">
+      <div class="sp-filter-strip" style="gap:8px; flex-wrap:wrap;">
+        ${pills.map(p => `
+          <button type="button" class="filter-chip ${cat === p.id ? 'active' : ''}" onclick="openSmartMixCatalog('${p.id}')" style="cursor:pointer; padding:6px 14px; font-size:12px;">
+            <span>${p.label}</span>
+            <span style="opacity:0.7; font-size:11px; margin-left:4px;">(${p.count})</span>
+          </button>
+        `).join("")}
+        <button type="button" class="btn-secondary" onclick="openCreatePlaylistModal()" style="margin-left:auto; font-size:12px; padding:5px 12px;">
+          + Buat Playlist Pribadi
+        </button>
+      </div>
+    </div>
+  `;
+
+  let sectionsHtml = "";
+
+  if ((cat === "all" || cat === "style") && styleMixes.length > 0) {
+    sectionsHtml += `
+      <section style="margin-bottom:28px;">
+        <div class="sp-section-header">
+          <div>
+            <h3 class="sp-section-title">Genre & Style Mixes</h3>
+            <span style="font-size:12px; color:var(--text-3);">Satu lagu dengan multi-style otomatis masuk ke setiap mix subgenre yang relevan</span>
+          </div>
+        </div>
+        <div class="sp-card-grid">
+          ${styleMixes.map(m => buildSmartMixCardHtml(m)).join("")}
+        </div>
+      </section>
+    `;
+  }
+
+  if ((cat === "all" || cat === "mood") && moodMixes.length > 0) {
+    sectionsHtml += `
+      <section style="margin-bottom:28px;">
+        <div class="sp-section-header">
+          <div>
+            <h3 class="sp-section-title">Mood & Vibe Mixes</h3>
+            <span style="font-size:12px; color:var(--text-3);">Playlist otomatis berdasarkan mood, energi, dan nuansa lagu</span>
+          </div>
+        </div>
+        <div class="sp-card-grid">
+          ${moodMixes.map(m => buildSmartMixCardHtml(m)).join("")}
+        </div>
+      </section>
+    `;
+  }
+
+  if ((cat === "all" || cat === "decade") && decadeMixes.length > 0) {
+    sectionsHtml += `
+      <section style="margin-bottom:28px;">
+        <div class="sp-section-header">
+          <div>
+            <h3 class="sp-section-title">Mesin Waktu Dekade (Era Mixes)</h3>
+            <span style="font-size:12px; color:var(--text-3);">Kilas balik musik terbaik dari setiap dekade</span>
+          </div>
+        </div>
+        <div class="sp-card-grid">
+          ${decadeMixes.map(m => buildSmartMixCardHtml(m)).join("")}
+        </div>
+      </section>
+    `;
+  }
+
+  if (cat === "all" || cat === "custom") {
+    sectionsHtml += `
+      <section style="margin-bottom:28px;">
+        <div class="sp-section-header">
+          <div>
+            <h3 class="sp-section-title">Playlist Pribadi Kamu</h3>
+            <span style="font-size:12px; color:var(--text-3);">Playlist kustom yang kamu buat atau simpan dari Smart Mix</span>
+          </div>
+        </div>
+        ${customPlaylists.length === 0 ? `
+          <div style="padding:28px; border:1px dashed var(--border); border-radius:var(--radius-md); text-align:center; color:var(--text-3);">
+            Belum ada playlist pribadi. Klik <b>+ Buat Playlist Pribadi</b> atau simpan Smart Mix favoritmu.
+          </div>
+        ` : `
+          <div class="sp-card-grid">
+            ${customPlaylists.map(pl => {
+              const art = pl.has_cover_preview && pl.preview_track_id
+                ? `<img src="${getTrackCoverUrl(pl.preview_track_id)}" loading="lazy" decoding="async" alt="">`
+                : ICONS.disc;
+              return `
+                <div class="sp-card" onclick="openPlaylistView(${pl.id})">
+                  <div class="sp-card-art-wrap">
+                    <div class="sp-card-art">${art}</div>
+                  </div>
+                  <div class="sp-card-meta">
+                    <span class="sp-card-title">${escapeHtml(pl.name)}</span>
+                    <span class="sp-card-sub">${pl.track_count || 0} lagu</span>
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        `}
+      </section>
+    `;
+  }
+
+  spContentScroll.innerHTML = `
+    <div class="sp-page-header" style="margin-bottom:12px;">
+      <div class="sp-page-header-left">
+        <div class="sp-page-icon-badge" style="background:linear-gradient(135deg, #6366f1, #a855f7);">
+          <svg class="lucide" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v18"/><path d="M8 7v10"/><path d="M16 7v10"/><path d="M4 11v2"/><path d="M20 11v2"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="sp-page-title">Koleksi Smart Mix & Playlist</h1>
+          <div class="sp-page-stats">
+            <span>Mix otomatis berbasis AI 3D Matrix (Style, Mood, Era) & Playlist Pribadi</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    ${pillsHtml}
+    ${sectionsHtml || `<div style="padding:48px 0; text-align:center; color:var(--text-3);">Belum ada mix untuk kategori ini. Analisis lagu dengan AI terlebih dahulu.</div>`}
+  `;
+}
+
+// 1C. Smart Mix Detail View
+function renderSmartMixDetailView(mixId) {
+  if (!spContentScroll) return;
+  const allMixes = (state.smartMixes && state.smartMixes.all_mixes) || [];
+  const mix = allMixes.find(m => m.id === mixId);
+  if (!mix) {
+    renderSmartMixesCatalogView();
+    return;
+  }
+
+  const tracks = mix.tracks || [];
+  const trackIdsJson = JSON.stringify(tracks.map(t => t.id));
+
+  spContentScroll.innerHTML = `
+    <button class="btn-text-dim" onclick="openSmartMixCatalog('${mix.category || 'all'}')" style="align-self:flex-start; display:flex; align-items:center; gap:6px; margin-bottom:-12px;">
+      <svg class="lucide" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m15 18-6-6 6-6"/>
+      </svg>
+      <span>Kembali ke Koleksi Mix</span>
+    </button>
+
+    <div class="sp-detail-header">
+      <div class="sp-detail-art" style="overflow:hidden; padding:0;">
+        ${buildMixMosaicArtHtml(mix)}
+      </div>
+      <div class="sp-detail-info">
+        <span class="sp-detail-type">SMART MIX • ${escapeHtml((mix.badge || mix.category || "MIX").toUpperCase())}</span>
+        <h1 class="sp-detail-title">${escapeHtml(mix.name)}</h1>
+        <p class="sp-detail-desc">${escapeHtml(mix.description || mix.subtitle || "")}</p>
+        <div class="sp-detail-stats">
+          <span>${tracks.length} lagu</span>
+          <span>•</span>
+          <span>${formatTotalDuration(tracks)}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="sp-detail-actions">
+      <button class="sp-play-hero-btn" onclick="playSmartMixById('${escapeHtml(mix.id)}', false)" title="Putar Mix">
+        ${ICONS.play}
+      </button>
+      <button class="btn-secondary" onclick="playSmartMixById('${escapeHtml(mix.id)}', true)" style="display:flex; align-items:center; gap:8px;">
+        <svg class="lucide" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.8-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.4c1.3 0 2.5.6 3.3 1.7l6.1 8.6c.8 1.1 2 1.7 3.3 1.7H22"/><path d="m18 22 4-4-4-4"/>
+        </svg>
+        <span>Acak (Shuffle)</span>
+      </button>
+      <button class="btn-secondary" onclick="saveSmartMixAsPlaylist('${escapeHtml(mix.id)}')" style="display:flex; align-items:center; gap:8px;">
+        <svg class="lucide" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/>
+        </svg>
+        <span>Simpan ke Playlist Pribadi</span>
+      </button>
+    </div>
+
+    ${buildTracklistTableHtml(tracks, false)}
+  `;
+}
+
+// 1D. Offline Song Radio Detail View
+function renderRadioDetailView() {
+  if (!spContentScroll) return;
+  const radio = state.activeRadioStation;
+  if (!radio || !radio.tracks) {
+    renderPlayerHomeView();
+    return;
+  }
+  const tracks = radio.tracks;
+  const seed = radio.seed_track || tracks[0];
+  const art = seed && seed.has_cover
+    ? `<img src="${getTrackCoverUrl(seed.id, seed.cover_v)}" loading="lazy" decoding="async" alt="">`
+    : ICONS.disc;
+
+  spContentScroll.innerHTML = `
+    <button class="btn-text-dim" onclick="navigateToPlayerView('home')" style="align-self:flex-start; display:flex; align-items:center; gap:6px; margin-bottom:-12px;">
+      <svg class="lucide" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m15 18-6-6 6-6"/>
+      </svg>
+      <span>Kembali</span>
+    </button>
+
+    <div class="sp-detail-header">
+      <div class="sp-detail-art" style="background:linear-gradient(135deg, #7e22ce, #ec4899);">
+        ${art}
+      </div>
+      <div class="sp-detail-info">
+        <span class="sp-detail-type">📻 OFFLINE SONG RADIO</span>
+        <h1 class="sp-detail-title">${escapeHtml(radio.name)}</h1>
+        <p class="sp-detail-desc">${escapeHtml(radio.subtitle || "Diurutkan berdasarkan kemiripan Style, Mood, Genre, Tempo & Era")}</p>
+        <div class="sp-detail-stats">
+          <span>${tracks.length} lagu</span>
+          <span>•</span>
+          <span>${formatTotalDuration(tracks)}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="sp-detail-actions">
+      <button class="sp-play-hero-btn" onclick="playSpecificTrackList(${JSON.stringify(tracks.map(t => t.id))})" title="Putar Radio">
+        ${ICONS.play}
+      </button>
+      <button class="btn-secondary" onclick="saveSmartMixAsPlaylist('__radio__')" style="display:flex; align-items:center; gap:8px;">
+        <svg class="lucide" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/>
+        </svg>
+        <span>Simpan Radio sebagai Playlist</span>
+      </button>
+    </div>
+
+    ${buildTracklistTableHtml(tracks, false)}
   `;
 }
 
@@ -3593,36 +4348,40 @@ function renderPlayerAllTracksView() {
   const tracks = state.tracks;
 
   spContentScroll.innerHTML = `
-    <div class="sp-detail-header">
-      <div class="sp-detail-art" style="background: linear-gradient(135deg, var(--accent), #b45309);">
-        <svg class="lucide" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#0f172a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/>
-        </svg>
-      </div>
-      <div class="sp-detail-info">
-        <span class="sp-detail-type">KOLEKSI MUSIK</span>
-        <h1 class="sp-detail-title">${t("pm_all_tracks")}</h1>
-        <div class="sp-detail-stats" id="spDetailStats">
-          <span>${t("pm_tracks_count", { n: tracks.length })}</span>
-          <span>•</span>
-          <span>${formatTotalDuration(tracks)}</span>
+    <div class="sp-page-header">
+      <div class="sp-page-header-left">
+        <div class="sp-page-icon-badge">
+          <svg class="lucide" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 18V5l12-2v13"/>
+            <circle cx="6" cy="18" r="3"/>
+            <circle cx="18" cy="16" r="3"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="sp-page-title">${t("pm_all_tracks")}</h1>
+          <div class="sp-page-stats" id="spDetailStats">
+            <span>${t("pm_tracks_count", { n: tracks.length })}</span>
+            <span class="sp-page-stat-sep">·</span>
+            <span>${formatTotalDuration(tracks)}</span>
+          </div>
         </div>
       </div>
-    </div>
 
-    <div class="sp-detail-actions">
-      <button class="sp-play-hero-btn" onclick="playAllCurrentList()" title="Putar Semua">
-        <svg class="lucide" width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-      </button>
-      <button class="btn-secondary" onclick="shuffleAllCurrentList()" style="display:flex; align-items:center; gap:8px;">
-        <svg class="lucide" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.8-1.1 2-1.7 3.3-1.7H22"/>
-          <path d="m18 2 4 4-4 4"/>
-          <path d="M2 6h1.4c1.3 0 2.5.6 3.3 1.7l6.1 8.6c.8 1.1 2 1.7 3.3 1.7H22"/>
-          <path d="m18 22 4-4-4-4"/>
-        </svg>
-        <span>Acak (Shuffle)</span>
-      </button>
+      <div class="sp-page-header-right">
+        <button class="sp-play-pill-btn" onclick="playAllCurrentList()" title="Putar Semua">
+          <svg class="lucide" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <span>Putar Semua</span>
+        </button>
+        <button class="btn-secondary sp-shuffle-btn" onclick="shuffleAllCurrentList()" title="Acak (Shuffle)">
+          <svg class="lucide" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.8-1.1 2-1.7 3.3-1.7H22"/>
+            <path d="m18 2 4 4-4 4"/>
+            <path d="M2 6h1.4c1.3 0 2.5.6 3.3 1.7l6.1 8.6c.8 1.1 2 1.7 3.3 1.7H22"/>
+            <path d="m18 22 4-4-4-4"/>
+          </svg>
+          <span>Acak</span>
+        </button>
+      </div>
     </div>
 
     ${buildFilterBarHtml()}
@@ -3725,17 +4484,20 @@ function getPlayerFilterOptions() {
     state.filters.genre = "All";
   }
 
-  // 4. Sub-genres from tracks matching decade, parent_genre, AND genre
+  // 4. Sub-genres / Styles from tracks matching decade, parent_genre, AND genre
   let tracksForSubgenres = tracksForGenres;
   if (state.filters.genre && state.filters.genre !== "All") {
-    tracksForSubgenres = tracksForSubgenres.filter(t => t.genre === state.filters.genre);
+    tracksForSubgenres = tracksForSubgenres.filter(t => t.genre === state.filters.genre || (Array.isArray(t.styles) && t.styles.includes(state.filters.genre)));
   }
 
   const subGenreCounts = {};
   tracksForSubgenres.forEach(t => {
-    if (t.sub_genre) {
-      subGenreCounts[t.sub_genre] = (subGenreCounts[t.sub_genre] || 0) + 1;
-    }
+    const tStyles = Array.isArray(t.styles) && t.styles.length > 0
+      ? t.styles
+      : (t.sub_genre ? String(t.sub_genre).split(",").map(s => s.trim()).filter(Boolean) : []);
+    tStyles.forEach(st => {
+      if (st) subGenreCounts[st] = (subGenreCounts[st] || 0) + 1;
+    });
   });
   // ONLY show subgenres that exist in this selection (count > 0)
   const availableSubGenres = Object.keys(subGenreCounts).sort((a, b) => a.localeCompare(b));
@@ -3746,7 +4508,11 @@ function getPlayerFilterOptions() {
   // 5. Tempos from tracks matching decade, parent_genre, genre, AND sub_genre
   let tracksForTempo = tracksForSubgenres;
   if (state.filters.sub_genre && state.filters.sub_genre !== "All") {
-    tracksForTempo = tracksForTempo.filter(t => t.sub_genre === state.filters.sub_genre);
+    tracksForTempo = tracksForTempo.filter(t =>
+      t.sub_genre === state.filters.sub_genre ||
+      t.genre === state.filters.sub_genre ||
+      (Array.isArray(t.styles) && t.styles.includes(state.filters.sub_genre))
+    );
   }
 
   const tempoCounts = { "Slow": 0, "Mid-tempo": 0, "Fast": 0, "Very Fast": 0 };
@@ -3789,7 +4555,7 @@ function getPlayerFilterOptions() {
   };
 }
 
-// Filter Bar in Player Mode
+// Modern Filter Strip & Custom Popovers in Player Mode
 function buildFilterBarHtml() {
   const opts = getPlayerFilterOptions();
 
@@ -3803,215 +4569,244 @@ function buildFilterBarHtml() {
 
   const hasActiveFilters = activeFilterCount > 0;
 
-  const tempoLabels = {
-    "Slow": t("tempo_slow"),
-    "Mid-tempo": t("tempo_mid"),
-    "Fast": t("tempo_fast"),
-    "Very Fast": t("tempo_vfast")
-  };
+  const isDecadeActive = state.filters.decade && state.filters.decade !== "All";
+  const isParentActive = state.filters.parent_genre && state.filters.parent_genre !== "All";
+  const isGenreActive = state.filters.genre && state.filters.genre !== "All";
+  const isSubActive = state.filters.sub_genre && state.filters.sub_genre !== "All";
+
+  const decadeLabel = isDecadeActive ? state.filters.decade : t("filter_decades");
+  const parentLabel = isParentActive ? state.filters.parent_genre : t("filter_parent_genre");
+  const genreLabel = isGenreActive ? state.filters.genre : t("filter_genre");
+  const subLabel = isSubActive ? state.filters.sub_genre : t("filter_subgenre");
 
   return `
-    <div class="sp-filter-bar" id="spFilterBar">
-      <div class="sp-filter-bar-header">
-        <div class="sp-filter-title">
-          <svg class="lucide" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
-          </svg>
-          <span data-i18n="filter_options_title">${t("filter_options_title")}</span>
-        </div>
-        ${hasActiveFilters ? `
-          <button type="button" class="sp-reset-filter-btn" onclick="resetAllPlayerFilters()" title="${t('filter_reset')}">
-            <svg class="lucide" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
-              <path d="M3 3v5h5"/>
-            </svg>
-            <span>${t("filter_active_n", { n: activeFilterCount })}</span>
-          </button>
-        ` : ''}
-      </div>
-
-      <div class="sp-filter-controls">
-        <!-- Decades -->
-        <div class="sp-filter-select-wrap">
-          <label class="sp-filter-label" for="spFilterDecade">
-            <span>📅</span> <span>${t("filter_decades")}</span>
-          </label>
-          <select id="spFilterDecade" class="sp-filter-select ${state.filters.decade !== 'All' ? 'active-filter' : ''}" onchange="handlePlayerFilterSelect('decade', this.value)">
-            <option value="All">${t("filter_all_decades")} (${opts.totalBaseCount})</option>
-            ${opts.availableDecades.map(d => `<option value="${escapeHtml(d)}" ${state.filters.decade === d ? 'selected' : ''}>${escapeHtml(d)} (${opts.decadeCounts[d] || 0})</option>`).join("")}
-          </select>
-        </div>
-
-        <!-- Parent Genre -->
-        <div class="sp-filter-select-wrap">
-          <label class="sp-filter-label" for="spFilterParentGenre">
-            <span>🏷️</span> <span>${t("filter_parent_genre")}</span>
-          </label>
-          <select id="spFilterParentGenre" class="sp-filter-select ${state.filters.parent_genre !== 'All' ? 'active-filter' : ''}" onchange="handlePlayerFilterSelect('parent_genre', this.value)">
-            <option value="All">${t("filter_all_parents")} (${opts.tracksForParentsCount})</option>
-            ${opts.availableParents.map(p => `<option value="${escapeHtml(p)}" ${state.filters.parent_genre === p ? 'selected' : ''}>${escapeHtml(p)} (${opts.parentCounts[p] || 0})</option>`).join("")}
-          </select>
-        </div>
-
-        <!-- Core Genre (Dependent on Parent Genre & Decade) -->
-        <div class="sp-filter-select-wrap">
-          <label class="sp-filter-label" for="spFilterGenre">
-            <span>🎸</span> <span>${t("filter_genre")}</span>
-          </label>
-          <select id="spFilterGenre" class="sp-filter-select ${state.filters.genre !== 'All' ? 'active-filter' : ''}" onchange="handlePlayerFilterSelect('genre', this.value)">
-            <option value="All">${t("filter_all_genres")} (${opts.tracksForGenresCount})</option>
-            ${opts.availableGenres.map(g => `<option value="${escapeHtml(g)}" ${state.filters.genre === g ? 'selected' : ''}>${escapeHtml(g)} (${opts.genreCounts[g] || 0})</option>`).join("")}
-          </select>
-        </div>
-
-        <!-- Sub-Genre (Dependent on Genre, Parent Genre, Decade) -->
-        <div class="sp-filter-select-wrap">
-          <label class="sp-filter-label" for="spFilterSubGenre">
-            <span>🎛️</span> <span>${t("filter_subgenre")}</span>
-          </label>
-          <select id="spFilterSubGenre" class="sp-filter-select ${state.filters.sub_genre !== 'All' ? 'active-filter' : ''}" onchange="handlePlayerFilterSelect('sub_genre', this.value)">
-            <option value="All">${t("filter_all_subgenres")} (${opts.tracksForSubgenresCount})</option>
-            ${opts.availableSubGenres.map(sg => `<option value="${escapeHtml(sg)}" ${state.filters.sub_genre === sg ? 'selected' : ''}>${escapeHtml(sg)} (${opts.subGenreCounts[sg] || 0})</option>`).join("")}
-          </select>
-        </div>
-
-        <!-- Tempo / Pace -->
-        <div class="sp-filter-select-wrap">
-          <label class="sp-filter-label" for="spFilterTempo">
-            <span>⚡</span> <span>${t("filter_tempo")}</span>
-          </label>
-          <select id="spFilterTempo" class="sp-filter-select ${state.filters.tempo !== 'All' ? 'active-filter' : ''}" onchange="handlePlayerFilterSelect('tempo', this.value)">
-            <option value="All">${t("filter_all_tempos")} (${opts.tracksForTempoCount})</option>
-            ${opts.availableTempos.map(tempoKey => `<option value="${tempoKey}" ${state.filters.tempo === tempoKey ? 'selected' : ''}>${escapeHtml(tempoLabels[tempoKey] || tempoKey)} (${opts.tempoCounts[tempoKey] || 0})</option>`).join("")}
-          </select>
-        </div>
-      </div>
-
-      <!-- Quick Pills Row (Liked + Tempo) -->
-      <div class="sp-filter-quick-pills">
-        <button type="button" class="sp-pill liked-pill ${state.filters.is_liked === '1' ? 'active' : ''}" onclick="togglePlayerLikedPill()" title="${t('filter_liked_only')}">
-          <svg class="heart-icon" width="12" height="12" viewBox="0 0 24 24" fill="${state.filters.is_liked === '1' ? '#ffffff' : '#ef4444'}" stroke="${state.filters.is_liked === '1' ? '#ffffff' : '#ef4444'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <div class="sp-filter-strip-container" id="spFilterBar">
+      <div class="sp-filter-strip">
+        <!-- Liked Chip -->
+        <button type="button" class="filter-chip filter-chip--liked ${state.filters.is_liked === '1' ? 'active' : ''}" onclick="togglePlayerLikedPill()" title="${t('filter_liked_only')}">
+          <svg class="heart-icon" width="13" height="13" viewBox="0 0 24 24" fill="${state.filters.is_liked === '1' ? '#ef4444' : 'none'}" stroke="${state.filters.is_liked === '1' ? '#ef4444' : 'currentColor'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
           </svg>
           <span>${t("filter_liked_only")}</span>
         </button>
-        <span class="sp-quick-pills-label">${t("filter_tempo")}:</span>
-        <button type="button" id="spPillTempoSlow" class="sp-pill ${state.filters.tempo === 'Slow' ? 'active' : ''}" onclick="togglePlayerTempoPill('Slow')" style="${opts.tempoCounts['Slow'] > 0 ? '' : 'display:none;'}">🐢 Slow (${opts.tempoCounts['Slow'] || 0})</button>
-        <button type="button" id="spPillTempoMid" class="sp-pill ${state.filters.tempo === 'Mid-tempo' ? 'active' : ''}" onclick="togglePlayerTempoPill('Mid-tempo')" style="${opts.tempoCounts['Mid-tempo'] > 0 ? '' : 'display:none;'}">🚶 Mid-tempo (${opts.tempoCounts['Mid-tempo'] || 0})</button>
-        <button type="button" id="spPillTempoFast" class="sp-pill ${state.filters.tempo === 'Fast' ? 'active' : ''}" onclick="togglePlayerTempoPill('Fast')" style="${opts.tempoCounts['Fast'] > 0 ? '' : 'display:none;'}">⚡ Fast (${opts.tempoCounts['Fast'] || 0})</button>
-        <button type="button" id="spPillTempoVFast" class="sp-pill ${state.filters.tempo === 'Very Fast' ? 'active' : ''}" onclick="togglePlayerTempoPill('Very Fast')" style="${opts.tempoCounts['Very Fast'] > 0 ? '' : 'display:none;'}">🔥 Very Fast (${opts.tempoCounts['Very Fast'] || 0})</button>
+
+        <div class="filter-chip-divider"></div>
+
+        <!-- Taxonomy Era Dropdown Chips -->
+        <div class="filter-chip-group">
+          <!-- Decade -->
+          <button type="button" class="filter-chip filter-chip--dropdown ${isDecadeActive ? 'active' : ''}" onclick="toggleFilterPopover(event, 'decade')" title="${t('filter_decades')}">
+            <span>📅</span>
+            <span>${escapeHtml(decadeLabel)}</span>
+            ${isDecadeActive ? `
+              <span class="chip-clear" onclick="clearSpecificFilter(event, 'decade')" title="Hapus filter">✕</span>
+            ` : `
+              <span class="chip-caret">▾</span>
+            `}
+          </button>
+
+          <!-- Parent Genre -->
+          <button type="button" class="filter-chip filter-chip--dropdown ${isParentActive ? 'active' : ''}" onclick="toggleFilterPopover(event, 'parent_genre')" title="${t('filter_parent_genre')}">
+            <span>🏷️</span>
+            <span>${escapeHtml(parentLabel)}</span>
+            ${isParentActive ? `
+              <span class="chip-clear" onclick="clearSpecificFilter(event, 'parent_genre')" title="Hapus filter">✕</span>
+            ` : `
+              <span class="chip-caret">▾</span>
+            `}
+          </button>
+
+          <!-- Genre -->
+          <button type="button" class="filter-chip filter-chip--dropdown ${isGenreActive ? 'active' : ''}" onclick="toggleFilterPopover(event, 'genre')" title="${t('filter_genre')}">
+            <span>🎸</span>
+            <span>${escapeHtml(genreLabel)}</span>
+            ${isGenreActive ? `
+              <span class="chip-clear" onclick="clearSpecificFilter(event, 'genre')" title="Hapus filter">✕</span>
+            ` : `
+              <span class="chip-caret">▾</span>
+            `}
+          </button>
+
+          <!-- Sub-Genre -->
+          <button type="button" class="filter-chip filter-chip--dropdown ${isSubActive ? 'active' : ''}" onclick="toggleFilterPopover(event, 'sub_genre')" title="${t('filter_subgenre')}">
+            <span>🎛️</span>
+            <span>${escapeHtml(subLabel)}</span>
+            ${isSubActive ? `
+              <span class="chip-clear" onclick="clearSpecificFilter(event, 'sub_genre')" title="Hapus filter">✕</span>
+            ` : `
+              <span class="chip-caret">▾</span>
+            `}
+          </button>
+        </div>
+
+        <div class="filter-chip-divider"></div>
+
+        <!-- Tempo / Energy Chips -->
+        <div class="filter-chip-group filter-tempo-group">
+          <button type="button" class="filter-chip tempo-chip sp-tempo-slow ${state.filters.tempo === 'Slow' ? 'active' : ''}" onclick="togglePlayerTempoPill('Slow')" style="${opts.tempoCounts['Slow'] > 0 ? '' : 'display:none;'}" title="Slow tempo">
+            <span>🐢 Slow</span>
+            <span style="font-family:var(--font-mono); font-size:10px; opacity:0.7;">(${opts.tempoCounts['Slow'] || 0})</span>
+          </button>
+          <button type="button" class="filter-chip tempo-chip sp-tempo-mid ${state.filters.tempo === 'Mid-tempo' ? 'active' : ''}" onclick="togglePlayerTempoPill('Mid-tempo')" style="${opts.tempoCounts['Mid-tempo'] > 0 ? '' : 'display:none;'}" title="Mid-tempo">
+            <span>🚶 Mid</span>
+            <span style="font-family:var(--font-mono); font-size:10px; opacity:0.7;">(${opts.tempoCounts['Mid-tempo'] || 0})</span>
+          </button>
+          <button type="button" class="filter-chip tempo-chip sp-tempo-fast ${state.filters.tempo === 'Fast' ? 'active' : ''}" onclick="togglePlayerTempoPill('Fast')" style="${opts.tempoCounts['Fast'] > 0 ? '' : 'display:none;'}" title="Fast tempo">
+            <span>⚡ Fast</span>
+            <span style="font-family:var(--font-mono); font-size:10px; opacity:0.7;">(${opts.tempoCounts['Fast'] || 0})</span>
+          </button>
+          <button type="button" class="filter-chip tempo-chip sp-tempo-vfast ${state.filters.tempo === 'Very Fast' ? 'active' : ''}" onclick="togglePlayerTempoPill('Very Fast')" style="${opts.tempoCounts['Very Fast'] > 0 ? '' : 'display:none;'}" title="Very Fast tempo">
+            <span>🔥 V.Fast</span>
+            <span style="font-family:var(--font-mono); font-size:10px; opacity:0.7;">(${opts.tempoCounts['Very Fast'] || 0})</span>
+          </button>
+        </div>
+
+        <!-- Reset Button -->
+        ${hasActiveFilters ? `
+          <button type="button" class="filter-clear-btn" onclick="resetAllPlayerFilters()" title="${t('filter_reset')}">
+            <svg class="lucide" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+            </svg>
+            <span>Reset (${activeFilterCount})</span>
+          </button>
+        ` : ''}
       </div>
     </div>
   `;
 }
 
-// In-place dropdown updater for smooth instant feedback in Player Mode
+// In-place filter strip updater for smooth instant feedback
 function updatePlayerFilterDropdowns() {
-  const decadeSel = document.getElementById("spFilterDecade");
-  const parentSel = document.getElementById("spFilterParentGenre");
-  const genreSel = document.getElementById("spFilterGenre");
-  const subSel = document.getElementById("spFilterSubGenre");
-  const tempoSel = document.getElementById("spFilterTempo");
-  if (!parentSel || !genreSel || !subSel) return;
-
-  const opts = getPlayerFilterOptions();
-
-  const tempoLabels = {
-    "Slow": t("tempo_slow"),
-    "Mid-tempo": t("tempo_mid"),
-    "Fast": t("tempo_fast"),
-    "Very Fast": t("tempo_vfast")
-  };
-
-  if (decadeSel) {
-    decadeSel.innerHTML = `<option value="All">${t("filter_all_decades")} (${opts.totalBaseCount})</option>` +
-      opts.availableDecades.map(d => `<option value="${escapeHtml(d)}" ${state.filters.decade === d ? 'selected' : ''}>${escapeHtml(d)} (${opts.decadeCounts[d] || 0})</option>`).join("");
-    decadeSel.value = state.filters.decade || "All";
-    decadeSel.classList.toggle("active-filter", state.filters.decade !== "All");
-  }
-
-  parentSel.innerHTML = `<option value="All">${t("filter_all_parents")} (${opts.tracksForParentsCount})</option>` +
-    opts.availableParents.map(p => `<option value="${escapeHtml(p)}" ${state.filters.parent_genre === p ? 'selected' : ''}>${escapeHtml(p)} (${opts.parentCounts[p] || 0})</option>`).join("");
-  parentSel.value = state.filters.parent_genre || "All";
-  parentSel.classList.toggle("active-filter", state.filters.parent_genre !== "All");
-
-  genreSel.innerHTML = `<option value="All">${t("filter_all_genres")} (${opts.tracksForGenresCount})</option>` +
-    opts.availableGenres.map(g => `<option value="${escapeHtml(g)}" ${state.filters.genre === g ? 'selected' : ''}>${escapeHtml(g)} (${opts.genreCounts[g] || 0})</option>`).join("");
-  genreSel.value = state.filters.genre || "All";
-  genreSel.classList.toggle("active-filter", state.filters.genre !== "All");
-
-  subSel.innerHTML = `<option value="All">${t("filter_all_subgenres")} (${opts.tracksForSubgenresCount})</option>` +
-    opts.availableSubGenres.map(sg => `<option value="${escapeHtml(sg)}" ${state.filters.sub_genre === sg ? 'selected' : ''}>${escapeHtml(sg)} (${opts.subGenreCounts[sg] || 0})</option>`).join("");
-  subSel.value = state.filters.sub_genre || "All";
-  subSel.classList.toggle("active-filter", state.filters.sub_genre !== "All");
-
-  if (tempoSel) {
-    tempoSel.innerHTML = `<option value="All">${t("filter_all_tempos")} (${opts.tracksForTempoCount})</option>` +
-      opts.availableTempos.map(tempoKey => `<option value="${tempoKey}" ${state.filters.tempo === tempoKey ? 'selected' : ''}>${escapeHtml(tempoLabels[tempoKey] || tempoKey)} (${opts.tempoCounts[tempoKey] || 0})</option>`).join("");
-    tempoSel.value = state.filters.tempo || "All";
-    tempoSel.classList.toggle("active-filter", state.filters.tempo !== "All");
-  }
-
-  // Quick pills sync
-  const pillSlow = document.getElementById("spPillTempoSlow");
-  const pillMid = document.getElementById("spPillTempoMid");
-  const pillFast = document.getElementById("spPillTempoFast");
-  const pillVFast = document.getElementById("spPillTempoVFast");
-  if (pillSlow) {
-    pillSlow.style.display = opts.tempoCounts["Slow"] > 0 ? "" : "none";
-    pillSlow.classList.toggle("active", state.filters.tempo === "Slow");
-    pillSlow.textContent = `🐢 Slow (${opts.tempoCounts["Slow"] || 0})`;
-  }
-  if (pillMid) {
-    pillMid.style.display = opts.tempoCounts["Mid-tempo"] > 0 ? "" : "none";
-    pillMid.classList.toggle("active", state.filters.tempo === "Mid-tempo");
-    pillMid.textContent = `🚶 Mid-tempo (${opts.tempoCounts["Mid-tempo"] || 0})`;
-  }
-  if (pillFast) {
-    pillFast.style.display = opts.tempoCounts["Fast"] > 0 ? "" : "none";
-    pillFast.classList.toggle("active", state.filters.tempo === "Fast");
-    pillFast.textContent = `⚡ Fast (${opts.tempoCounts["Fast"] || 0})`;
-  }
-  if (pillVFast) {
-    pillVFast.style.display = opts.tempoCounts["Very Fast"] > 0 ? "" : "none";
-    pillVFast.classList.toggle("active", state.filters.tempo === "Very Fast");
-    pillVFast.textContent = `🔥 Very Fast (${opts.tempoCounts["Very Fast"] || 0})`;
-  }
-
-  // Update reset filter button in header
-  let activeFilterCount = 0;
-  if (state.filters.decade && state.filters.decade !== "All") activeFilterCount++;
-  if (state.filters.parent_genre && state.filters.parent_genre !== "All") activeFilterCount++;
-  if (state.filters.genre && state.filters.genre !== "All") activeFilterCount++;
-  if (state.filters.sub_genre && state.filters.sub_genre !== "All") activeFilterCount++;
-  if (state.filters.tempo && state.filters.tempo !== "All") activeFilterCount++;
-  if (state.filters.is_liked && state.filters.is_liked !== "All") activeFilterCount++;
-
   const filterBar = document.getElementById("spFilterBar");
   if (filterBar) {
-    const existingResetBtn = filterBar.querySelector(".sp-reset-filter-btn");
-    const filterHeader = filterBar.querySelector(".sp-filter-bar-header");
-    if (activeFilterCount > 0) {
-      if (existingResetBtn) {
-        const spanEl = existingResetBtn.querySelector("span");
-        if (spanEl) spanEl.textContent = t("filter_active_n", { n: activeFilterCount });
-      } else if (filterHeader) {
-        const btnHtml = `
-          <button type="button" class="sp-reset-filter-btn" onclick="resetAllPlayerFilters()" title="${t('filter_reset')}">
-            <svg class="lucide" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
-              <path d="M3 3v5h5"/>
-            </svg>
-            <span>${t("filter_active_n", { n: activeFilterCount })}</span>
-          </button>
-        `;
-        filterHeader.insertAdjacentHTML("beforeend", btnHtml);
-      }
-    } else if (existingResetBtn) {
-      existingResetBtn.remove();
-    }
+    filterBar.outerHTML = buildFilterBarHtml();
   }
 }
+
+// Custom Popover Handlers
+window.toggleFilterPopover = function(event, field) {
+  event.stopPropagation();
+  const existingPopover = document.getElementById("activeFilterPopover");
+  if (existingPopover) {
+    const isSameField = existingPopover.dataset.field === field;
+    closeFilterPopover();
+    if (isSameField) return;
+  }
+
+  const btn = event.currentTarget;
+  btn.classList.add("popover-open");
+
+  const opts = getPlayerFilterOptions();
+  let title = "Semua";
+  let items = [];
+  let totalCount = 0;
+  const currentVal = state.filters[field] || "All";
+
+  if (field === "decade") {
+    title = `${t("filter_all_decades")}`;
+    totalCount = opts.totalBaseCount;
+    items = opts.availableDecades.map(d => ({ value: d, label: d, count: opts.decadeCounts[d] || 0 }));
+  } else if (field === "parent_genre") {
+    title = `${t("filter_all_parents")}`;
+    totalCount = opts.tracksForParentsCount;
+    items = opts.availableParents.map(p => ({ value: p, label: p, count: opts.parentCounts[p] || 0 }));
+  } else if (field === "genre") {
+    title = `${t("filter_all_genres")}`;
+    totalCount = opts.tracksForGenresCount;
+    items = opts.availableGenres.map(g => ({ value: g, label: g, count: opts.genreCounts[g] || 0 }));
+  } else if (field === "sub_genre") {
+    title = `${t("filter_all_subgenres")}`;
+    totalCount = opts.tracksForSubgenresCount;
+    items = opts.availableSubGenres.map(sg => ({ value: sg, label: sg, count: opts.subGenreCounts[sg] || 0 }));
+  }
+
+  const popover = document.createElement("div");
+  popover.className = "filter-popover";
+  popover.id = "activeFilterPopover";
+  popover.dataset.field = field;
+
+  const rect = btn.getBoundingClientRect();
+  let top = rect.bottom + 6;
+  let left = rect.left;
+  if (left + 240 > window.innerWidth - 16) {
+    left = window.innerWidth - 256;
+  }
+  if (left < 16) left = 16;
+  popover.style.top = `${top}px`;
+  popover.style.left = `${left}px`;
+
+  const showSearch = items.length > 7;
+
+  popover.innerHTML = `
+    ${showSearch ? `
+      <div class="filter-popover-search">
+        <input type="text" class="filter-popover-input" placeholder="Cari..." oninput="filterPopoverItems(this)">
+      </div>
+    ` : ''}
+    <div class="filter-popover-items-wrap">
+      <button type="button" class="filter-popover-item ${currentVal === 'All' ? 'selected' : ''}" onclick="selectFilterOption('${field}', 'All')">
+        <span>${escapeHtml(title)}</span>
+        <span class="popover-count">${totalCount}</span>
+      </button>
+      ${items.map(item => `
+        <button type="button" class="filter-popover-item ${currentVal === item.value ? 'selected' : ''}" data-search="${escapeHtml(item.label.toLowerCase())}" onclick="selectFilterOption('${field}', '${escapeHtml(item.value)}')">
+          <span>${escapeHtml(item.label)}</span>
+          <span class="popover-count">${item.count}</span>
+        </button>
+      `).join("")}
+    </div>
+  `;
+
+  document.body.appendChild(popover);
+
+  if (showSearch) {
+    const inp = popover.querySelector(".filter-popover-input");
+    if (inp) setTimeout(() => inp.focus(), 25);
+  }
+};
+
+window.closeFilterPopover = function() {
+  const existingPopover = document.getElementById("activeFilterPopover");
+  if (existingPopover) {
+    existingPopover.remove();
+  }
+  document.querySelectorAll(".filter-chip.popover-open").forEach(el => el.classList.remove("popover-open"));
+};
+
+window.selectFilterOption = function(field, value) {
+  closeFilterPopover();
+  handlePlayerFilterSelect(field, value);
+};
+
+window.clearSpecificFilter = function(event, field) {
+  event.stopPropagation();
+  closeFilterPopover();
+  handlePlayerFilterSelect(field, "All");
+};
+
+window.filterPopoverItems = function(inputEl) {
+  const q = (inputEl.value || "").toLowerCase().trim();
+  const popover = inputEl.closest(".filter-popover");
+  if (!popover) return;
+  const items = popover.querySelectorAll(".filter-popover-items-wrap .filter-popover-item[data-search]");
+  items.forEach(it => {
+    const txt = it.getAttribute("data-search") || "";
+    it.style.display = txt.includes(q) ? "" : "none";
+  });
+};
+
+document.addEventListener("click", (e) => {
+  const popover = document.getElementById("activeFilterPopover");
+  if (popover && !popover.contains(e.target) && !e.target.closest(".filter-chip--dropdown")) {
+    closeFilterPopover();
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    closeFilterPopover();
+  }
+});
 
 window.handlePlayerFilterSelect = function(field, value) {
   if (state.appMode === "player" && state.playerView !== "all-tracks") {
@@ -4492,18 +5287,36 @@ function buildTrackRowHtml(track, idx) {
     ? `<span class="sp-genre-chip" onclick="event.stopPropagation(); handlePlayerFilterSelect('parent_genre', '${escapeHtml(track.parent_genre)}')" title="Filter: ${escapeHtml(track.parent_genre)}">${escapeHtml(track.parent_genre)}</span>`
     : "";
 
-  const genreBadge = (track.genre && track.genre !== track.parent_genre)
-    ? `<span class="sp-genre-chip" onclick="event.stopPropagation(); handlePlayerFilterSelect('genre', '${escapeHtml(track.genre)}')" title="Filter Genre: ${escapeHtml(track.genre)}">${escapeHtml(track.genre)}</span>`
-    : "";
+  const trackStyles = Array.isArray(track.styles) && track.styles.length > 0
+    ? track.styles
+    : [track.genre, ...(track.sub_genre ? String(track.sub_genre).split(",").map(s => s.trim()) : [])].filter(Boolean);
 
-  const subBadge = (track.sub_genre && track.sub_genre !== track.genre && track.sub_genre !== track.parent_genre)
-    ? `<span class="sp-genre-chip" onclick="event.stopPropagation(); handlePlayerFilterSelect('sub_genre', '${escapeHtml(track.sub_genre)}')" title="Filter Subgenre: ${escapeHtml(track.sub_genre)}">${escapeHtml(track.sub_genre)}</span>`
+  const styleBadges = trackStyles
+    .filter(st => st && st !== track.parent_genre)
+    .map((st, sIdx) => {
+      const filterField = sIdx === 0 ? "genre" : "sub_genre";
+      return `<span class="sp-genre-chip" onclick="event.stopPropagation(); handlePlayerFilterSelect('${filterField}', '${escapeHtml(st)}')" title="Filter Style: ${escapeHtml(st)}">${escapeHtml(st)}</span>`;
+    })
+    .join("");
+
+  const moodBadges = Array.isArray(track.mood) && track.mood.length > 0
+    ? track.mood.map(m => `<span class="sp-genre-chip" style="background:rgba(168,85,247,0.14); color:#d8b4fe; border-color:rgba(168,85,247,0.3);" onclick="event.stopPropagation(); openSmartMixView('mood_tag:${escapeHtml(m)}')" title="Buka Mix Mood: ${escapeHtml(m)}">✨ ${escapeHtml(m)}</span>`).join("")
     : "";
 
   const isLiked = !!track.is_liked;
 
+  const hasMatchingFilterTag = (state.filters.parent_genre && state.filters.parent_genre !== "All" && track.parent_genre === state.filters.parent_genre) ||
+    (state.filters.genre && state.filters.genre !== "All" && (track.genre === state.filters.genre || trackStyles.includes(state.filters.genre))) ||
+    (state.filters.sub_genre && state.filters.sub_genre !== "All" && (track.sub_genre === state.filters.sub_genre || trackStyles.includes(state.filters.sub_genre))) ||
+    (state.filters.tempo && state.filters.tempo !== "All" && matchTempo(track.tempo, state.filters.tempo));
+
+  const rowClasses = [
+    isPlaying ? 'active-playing' : '',
+    hasMatchingFilterTag ? 'filter-match-tag' : ''
+  ].filter(Boolean).join(' ');
+
   return `
-    <tr class="${isPlaying ? 'active-playing' : ''}" data-track-id="${track.id}" ondblclick="playTrackById(${track.id})" oncontextmenu="handleTrackContextMenu(event, ${track.id})">
+    <tr class="${rowClasses}" data-track-id="${track.id}" ondblclick="playTrackById(${track.id})" oncontextmenu="handleTrackContextMenu(event, ${track.id})">
       <td class="sp-track-idx">${isPlaying ? `<span style="color:var(--accent);">▶</span>` : (idx + 1)}</td>
       <td class="sp-track-art-cell">
         <div class="sp-track-thumb">
@@ -4514,11 +5327,11 @@ function buildTrackRowHtml(track, idx) {
       <td class="sp-track-main-cell">
         <div class="sp-track-title" title="${escapeHtml(track.title || track.file_name)}">${escapeHtml(track.title || track.file_name)}</div>
         <div class="sp-track-artist" title="${escapeHtml(track.artist || '—')}">${escapeHtml(track.artist || "—")}${track.release_year ? ` • <span style="opacity:0.75;">${track.release_year}</span>` : ""}</div>
-        ${(parentBadge || genreBadge || subBadge || tempoBadge) ? `
+        ${(parentBadge || styleBadges || moodBadges || tempoBadge) ? `
           <div class="sp-track-tags-cell">
             ${parentBadge}
-            ${genreBadge}
-            ${subBadge}
+            ${styleBadges}
+            ${moodBadges}
             ${tempoBadge}
           </div>
         ` : ""}

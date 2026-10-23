@@ -8,6 +8,10 @@ import com.rayyan.soundscope.player.data.local.entity.PlaylistWithTracks
 import com.rayyan.soundscope.player.data.local.entity.TrackEntity
 import com.rayyan.soundscope.player.data.scanner.LocalAudioScanner
 import com.rayyan.soundscope.player.data.scanner.ScanProgress
+import com.rayyan.soundscope.player.data.sync.MetadataSyncManager
+import android.net.Uri
+import java.io.InputStream
+import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -19,6 +23,22 @@ class MusicRepository(
     private val playlistDao: PlaylistDao,
     private val scanner: LocalAudioScanner
 ) {
+
+    val syncManager: MetadataSyncManager by lazy {
+        MetadataSyncManager(scanner.context, trackDao)
+    }
+
+    suspend fun importMetadataFromUri(uri: Uri): MetadataSyncManager.SyncResult =
+        syncManager.importMetadataFromUri(uri)
+
+    suspend fun importMetadataFromStream(inputStream: InputStream): MetadataSyncManager.SyncResult =
+        syncManager.importMetadataFromStream(inputStream)
+
+    suspend fun exportLikesToStream(outputStream: OutputStream): Int =
+        syncManager.exportLikesToStream(outputStream)
+
+    suspend fun importLikesFromStream(inputStream: InputStream): MetadataSyncManager.SyncResult =
+        syncManager.importLikesFromStream(inputStream)
 
     // --- Tracks Observables ---
     fun getAllTracksFlow(): Flow<List<TrackEntity>> = trackDao.getAllTracksFlow()

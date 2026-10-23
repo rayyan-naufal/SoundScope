@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.rayyan.soundscope.player.data.local.dao.PlaylistDao
 import com.rayyan.soundscope.player.data.local.dao.TrackDao
 import com.rayyan.soundscope.player.data.local.entity.PlaylistEntity
@@ -16,7 +18,7 @@ import com.rayyan.soundscope.player.data.local.entity.TrackEntity
         PlaylistEntity::class,
         PlaylistTrackCrossRef::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class SoundScopeDatabase : RoomDatabase() {
@@ -28,13 +30,21 @@ abstract class SoundScopeDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: SoundScopeDatabase? = null
 
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tracks ADD COLUMN styles TEXT")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN mood TEXT")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN tags TEXT")
+            }
+        }
+
         fun getDatabase(context: Context): SoundScopeDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     SoundScopeDatabase::class.java,
                     "soundscope_player.db"
-                ).fallbackToDestructiveMigration().build()
+                ).addMigrations(MIGRATION_1_2).fallbackToDestructiveMigration().build()
                 INSTANCE = instance
                 instance
             }

@@ -1,7 +1,7 @@
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const { DATA_DIR } = require('./config');
-const { inferParentFromGenre, formatTrackTags, resolveGenreHierarchy } = require('./taxonomy');
+const { inferParentFromGenre, formatTrackTags, resolveGenreHierarchy, resolveFullTaxonomy, STANDARD_MOODS } = require('./taxonomy');
 
 const DB_PATH = path.join(DATA_DIR, 'music_catalog.db');
 
@@ -72,6 +72,8 @@ async function initDb() {
       parent_genre TEXT,
       genre TEXT,
       sub_genre TEXT,
+      styles TEXT DEFAULT '[]',
+      mood TEXT DEFAULT '[]',
       tags TEXT DEFAULT '[]',
       tempo TEXT,
       status TEXT DEFAULT 'unprocessed',
@@ -94,7 +96,42 @@ async function initDb() {
     await exec("ALTER TABLE tracks ADD COLUMN is_liked INTEGER DEFAULT 0;");
   } catch (_) {}
 
+  try {
+    await exec("ALTER TABLE tracks ADD COLUMN styles TEXT DEFAULT '[]';");
+  } catch (_) {}
+
+  try {
+    await exec("ALTER TABLE tracks ADD COLUMN mood TEXT DEFAULT '[]';");
+  } catch (_) {}
+
   await exec("CREATE INDEX IF NOT EXISTS idx_is_liked ON tracks(is_liked);");
+
+  // Backfill styles array from existing genre / sub_genre for legacy rows
+  try {
+    const legacyRows = await all(`
+      SELECT id, parent_genre, genre, sub_genre, styles, mood, decade, tags
+      FROM tracks
+      WHERE (styles IS NULL OR styles = '' OR styles = '[]')
+        AND ((genre IS NOT NULL AND genre != '') OR (sub_genre IS NOT NULL AND sub_genre != ''))
+    `);
+    for (const r of legacyRows) {
+      let existingTags = [];
+      try { existingTags = JSON.parse(r.tags || '[]'); } catch (_) {}
+      const resolved = resolveFullTaxonomy({
+        parent_genre: r.parent_genre,
+        genre: r.genre,
+        sub_genre: r.sub_genre,
+        styles: [],
+        mood: [],
+        decade: r.decade,
+        tags: existingTags
+      });
+      await run(
+        "UPDATE tracks SET parent_genre = COALESCE(parent_genre, ?), styles = ?, tags = ? WHERE id = ?",
+        [resolved.parent_genre, JSON.stringify(resolved.styles), JSON.stringify(resolved.tags), r.id]
+      );
+    }
+  } catch (_) {}
 
   await exec(`
     CREATE TABLE IF NOT EXISTS playlists (
@@ -253,6 +290,31 @@ function formatTrack(row) {
   } catch (_) {
     row.tags = [];
   }
+  try {
+    row.styles = typeof row.styles === 'string' ? JSON.parse(row.styles || "[]") : (row.styles || []);
+  } catch (_) {
+    row.styles = [];
+  }
+  if (!Array.isArray(row.styles) || row.styles.length === 0) {
+    const fallbackStyles = [];
+    if (row.genre && String(row.genre).trim()) fallbackStyles.push(String(row.genre).trim());
+    if (row.sub_genre && String(row.sub_genre).trim()) {
+      String(row.sub_genre).split(',').forEach(part => {
+        const clean = part.trim();
+        if (clean && !fallbackStyles.some(s => s.toLowerCase() === clean.toLowerCase())) {
+          fallbackStyles.push(clean);
+        }
+      });
+    }
+    row.styles = fallbackStyles;
+  }
+  try {
+    row.mood = typeof row.mood === 'string' ? JSON.parse(row.mood || "[]") : (row.mood || []);
+  } catch (_) {
+    row.mood = [];
+  }
+  if (!Array.isArray(row.mood)) row.mood = [];
+
   if (row.has_cover) {
     const rawKey = `${row.file_path || ''}_${row.file_size || 0}_${row.updated_at || ''}`;
     let hash = 0;
@@ -274,7 +336,19 @@ async function getTrack(trackId) {
 
 async function updateTrackAiTags(trackId, tagsData, status = "analyzed") {
   const now = new Date().toISOString();
-  const tagsJson = JSON.stringify(tagsData.tags || []);
+  const resolved = resolveFullTaxonomy({
+    parent_genre: tagsData.parent_genre,
+    genre: tagsData.genre,
+    sub_genre: tagsData.sub_genre,
+    styles: tagsData.styles,
+    mood: tagsData.mood,
+    decade: tagsData.decade,
+    tags: tagsData.tags || []
+  });
+
+  const tagsJson = JSON.stringify(resolved.tags || []);
+  const stylesJson = JSON.stringify(resolved.styles || []);
+  const moodJson = JSON.stringify(resolved.mood || []);
 
   await run(`
     UPDATE tracks SET
@@ -285,6 +359,8 @@ async function updateTrackAiTags(trackId, tagsData, status = "analyzed") {
       parent_genre = ?,
       genre = ?,
       sub_genre = ?,
+      styles = ?,
+      mood = ?,
       tags = ?,
       tempo = COALESCE(?, tempo),
       status = ?,
@@ -296,9 +372,11 @@ async function updateTrackAiTags(trackId, tagsData, status = "analyzed") {
     tagsData.artist || null,
     tagsData.release_year !== undefined ? tagsData.release_year : null,
     tagsData.decade || null,
-    tagsData.parent_genre || null,
-    tagsData.genre || null,
-    tagsData.sub_genre || null,
+    resolved.parent_genre || null,
+    resolved.genre || null,
+    resolved.sub_genre || null,
+    stylesJson,
+    moodJson,
     tagsJson,
     tagsData.tempo || null,
     status,
@@ -333,6 +411,8 @@ async function queryTracks({
   parent_genre = null,
   genre = null,
   sub_genre = null,
+  style = null,
+  mood = null,
   tempo = null,
   is_liked = null,
   status = null,
@@ -344,8 +424,8 @@ async function queryTracks({
 
   if (search && search.trim()) {
     const term = `%${search.trim()}%`;
-    conditions.push("(title LIKE ? OR artist LIKE ? OR album LIKE ? OR file_name LIKE ? OR tags LIKE ? OR parent_genre LIKE ? OR genre LIKE ? OR sub_genre LIKE ?)");
-    for (let i = 0; i < 8; i++) params.push(term);
+    conditions.push("(title LIKE ? OR artist LIKE ? OR album LIKE ? OR file_name LIKE ? OR tags LIKE ? OR parent_genre LIKE ? OR genre LIKE ? OR sub_genre LIKE ? OR styles LIKE ? OR mood LIKE ?)");
+    for (let i = 0; i < 10; i++) params.push(term);
   }
 
   if (decade && decade !== "All") {
@@ -363,13 +443,19 @@ async function queryTracks({
   }
 
   if (genre && genre !== "All") {
-    conditions.push("genre = ?");
-    params.push(genre);
+    conditions.push("(genre = ? OR styles LIKE ?)");
+    params.push(genre, `%"${genre}"%`);
   }
 
-  if (sub_genre && sub_genre !== "All") {
-    conditions.push("sub_genre = ?");
-    params.push(sub_genre);
+  const targetStyle = style && style !== "All" ? style : (sub_genre && sub_genre !== "All" ? sub_genre : null);
+  if (targetStyle) {
+    conditions.push("(sub_genre = ? OR genre = ? OR styles LIKE ?)");
+    params.push(targetStyle, targetStyle, `%"${targetStyle}"%`);
+  }
+
+  if (mood && mood !== "All") {
+    conditions.push("(mood LIKE ? OR tags LIKE ?)");
+    params.push(`%"${mood}"%`, `%${mood.toLowerCase()}%`);
   }
 
   if (tempo && tempo !== "All") {
@@ -441,9 +527,6 @@ async function getTaxonomies() {
   const genreRows = await all("SELECT DISTINCT genre FROM tracks WHERE genre IS NOT NULL AND genre != '' ORDER BY genre ASC");
   const genres = genreRows.map(r => r.genre);
 
-  const subGenreRows = await all("SELECT DISTINCT sub_genre FROM tracks WHERE sub_genre IS NOT NULL AND sub_genre != '' ORDER BY sub_genre ASC");
-  const sub_genres = subGenreRows.map(r => r.sub_genre);
-
   const tempoRows = await all("SELECT tempo FROM tracks WHERE tempo IS NOT NULL AND tempo != ''");
   const tempo_counts = { "Slow": 0, "Mid-tempo": 0, "Fast": 0, "Very Fast": 0 };
   tempoRows.forEach(({ tempo }) => {
@@ -460,24 +543,60 @@ async function getTaxonomies() {
   });
 
   const taxRows = await all(`
-    SELECT DISTINCT parent_genre, genre, sub_genre
+    SELECT parent_genre, genre, sub_genre, styles, mood
     FROM tracks
     WHERE (parent_genre IS NOT NULL AND parent_genre != '')
        OR (genre IS NOT NULL AND genre != '')
        OR (sub_genre IS NOT NULL AND sub_genre != '')
+       OR (styles IS NOT NULL AND styles != '' AND styles != '[]')
+       OR (mood IS NOT NULL AND mood != '' AND mood != '[]')
   `);
 
   const parent_to_genres = {};
   const parent_to_subgenres = {};
   const genre_to_subgenres = {};
+  const style_counts = {};
+  const mood_counts = {};
+  const subGenreSet = new Set();
 
   taxRows.forEach(r => {
     let p = r.parent_genre;
     const g = r.genre;
     const sg = r.sub_genre;
 
-    if (!p && g) {
-      const inferred = inferParentFromGenre(g);
+    let rowStyles = [];
+    try {
+      rowStyles = JSON.parse(r.styles || "[]");
+    } catch (_) {}
+    if (!Array.isArray(rowStyles) || rowStyles.length === 0) {
+      if (g) rowStyles.push(g);
+      if (sg) {
+        sg.split(',').forEach(part => {
+          const clean = part.trim();
+          if (clean && !rowStyles.includes(clean)) rowStyles.push(clean);
+        });
+      }
+    }
+
+    let rowMoods = [];
+    try {
+      rowMoods = JSON.parse(r.mood || "[]");
+    } catch (_) {}
+    if (Array.isArray(rowMoods)) {
+      rowMoods.forEach(m => {
+        if (m) mood_counts[m] = (mood_counts[m] || 0) + 1;
+      });
+    }
+
+    rowStyles.forEach(st => {
+      if (st) {
+        style_counts[st] = (style_counts[st] || 0) + 1;
+        subGenreSet.add(st);
+      }
+    });
+
+    if (!p && (g || rowStyles[0])) {
+      const inferred = inferParentFromGenre(g || rowStyles[0]);
       if (inferred) p = inferred;
     }
 
@@ -486,16 +605,24 @@ async function getTaxonomies() {
         if (!parent_to_genres[p]) parent_to_genres[p] = new Set();
         parent_to_genres[p].add(g);
       }
-      if (sg) {
+      rowStyles.forEach(st => {
+        if (!parent_to_genres[p]) parent_to_genres[p] = new Set();
+        parent_to_genres[p].add(st);
         if (!parent_to_subgenres[p]) parent_to_subgenres[p] = new Set();
-        parent_to_subgenres[p].add(sg);
-      }
+        parent_to_subgenres[p].add(st);
+      });
     }
-    if (g && sg) {
-      if (!genre_to_subgenres[g]) genre_to_subgenres[g] = new Set();
-      genre_to_subgenres[g].add(sg);
+    if (g && rowStyles.length > 1) {
+      rowStyles.slice(1).forEach(st => {
+        if (!genre_to_subgenres[g]) genre_to_subgenres[g] = new Set();
+        genre_to_subgenres[g].add(st);
+      });
     }
   });
+
+  const sub_genres = Array.from(subGenreSet).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  const styles = Object.keys(style_counts).sort((a, b) => (style_counts[b] - style_counts[a]) || a.localeCompare(b));
+  const moods = Object.keys(mood_counts).sort((a, b) => (mood_counts[b] - mood_counts[a]) || a.localeCompare(b));
 
   const parent_to_genres_clean = {};
   Object.keys(parent_to_genres).forEach(k => {
@@ -524,6 +651,11 @@ async function getTaxonomies() {
     total_tracks,
     genres,
     sub_genres,
+    styles,
+    style_counts,
+    moods,
+    mood_counts,
+    standard_moods: STANDARD_MOODS,
     tempos: ["Slow", "Mid-tempo", "Fast", "Very Fast"],
     tempo_counts,
     liked_count,
@@ -666,6 +798,508 @@ async function exportPlaylistM3u(playlistId) {
   return lines.join("\n");
 }
 
+async function exportAllMetadata(baseFolder = null) {
+  const rows = await all("SELECT file_path, file_name, file_size, duration, title, artist, album, release_year, decade, parent_genre, genre, sub_genre, styles, mood, tags, tempo, has_cover, is_liked, status FROM tracks ORDER BY id ASC");
+
+  const exportedTracks = rows.map(r => {
+    const formatted = formatTrack({ ...r });
+    let relPath = r.file_name;
+    if (r.file_path && baseFolder) {
+      try {
+        const rel = path.relative(baseFolder, r.file_path).replace(/\\/g, '/');
+        if (!rel.startsWith('..')) {
+          relPath = rel;
+        }
+      } catch (_) {}
+    }
+
+    return {
+      relative_path: relPath,
+      file_name: r.file_name,
+      file_size: r.file_size || 0,
+      title: r.title || path.parse(r.file_name).name,
+      artist: r.artist || "Unknown Artist",
+      album: r.album || "",
+      release_year: r.release_year || null,
+      decade: r.decade || null,
+      parent_genre: r.parent_genre || null,
+      genre: r.genre || null,
+      sub_genre: r.sub_genre || null,
+      styles: formatted.styles || [],
+      mood: formatted.mood || [],
+      tags: formatted.tags || [],
+      tempo: r.tempo || null,
+      duration_ms: r.duration ? Math.round(r.duration * 1000) : 0,
+      has_cover: Boolean(r.has_cover),
+      ai_tagged: r.status === 'analyzed' || r.status === 'saved',
+      is_liked: Boolean(r.is_liked)
+    };
+  });
+
+  return {
+    version: "2.0",
+    generated_at: new Date().toISOString(),
+    library_root_name: baseFolder ? path.basename(baseFolder) : "Library",
+    total_tracks: exportedTracks.length,
+    tagged_tracks: exportedTracks.filter(t => t.parent_genre && (t.genre || (t.styles && t.styles.length > 0))).length,
+    unprocessed_count: exportedTracks.filter(t => !t.parent_genre || (!t.genre && (!t.styles || t.styles.length === 0))).length,
+    tracks: exportedTracks
+  };
+}
+
+async function exportLikedTracks(baseFolder = null) {
+  const rows = await all("SELECT file_path, file_name, duration, title, artist, album, release_year, decade, parent_genre, genre, sub_genre, tempo, is_liked FROM tracks WHERE is_liked = 1 ORDER BY title ASC");
+
+  const likes = rows.map(r => {
+    let relPath = r.file_name;
+    if (r.file_path && baseFolder) {
+      try {
+        const rel = path.relative(baseFolder, r.file_path).replace(/\\/g, '/');
+        if (!rel.startsWith('..')) {
+          relPath = rel;
+        }
+      } catch (_) {}
+    }
+    return {
+      file_path: r.file_path,
+      file_name: r.file_name,
+      title: r.title,
+      artist: r.artist,
+      album: r.album,
+      relative_path: relPath,
+      duration_ms: r.duration ? Math.round(r.duration * 1000) : 0,
+      is_liked: 1
+    };
+  });
+
+  return {
+    version: "1.0",
+    exported_at: new Date().toISOString(),
+    count: likes.length,
+    likes: likes
+  };
+}
+
+async function importLikedTracks(items) {
+  if (!Array.isArray(items)) return { total: 0, matched: 0, updated: 0 };
+  const allRows = await all("SELECT id, file_path, file_name, title, artist, duration, is_liked FROM tracks");
+  const now = new Date().toISOString();
+
+  const normalizeFilename = (s) => {
+    if (!s) return "";
+    const nameWithoutExt = path.parse(s).name.toLowerCase();
+    return nameWithoutExt
+      .replace(/^[0-9]+[\s.\-_]+/, "") // Remove track numbers
+      .replace(/[^a-z0-9]/g, "")
+      .trim();
+  };
+
+  const normalizeText = (s) => {
+    if (!s) return "";
+    return s.toLowerCase()
+      .replace(/\[.*?\]|\(.*?\)/g, "") // Remove bracketed tags like (Official Audio)
+      .replace(/[^a-z0-9]/g, "")
+      .trim();
+  };
+
+  let matched = 0;
+  let updated = 0;
+  const matchedTrackIds = new Set();
+
+  for (const item of items) {
+    const itemPath = (item.file_path || item.relative_path || "").replace(/\\/g, '/').toLowerCase();
+    const itemFileName = (item.file_name || "").toLowerCase();
+    const itemTitle = normalizeText(item.title);
+    const itemArtist = normalizeText(item.artist);
+    const itemDuration = item.duration_ms ? item.duration_ms / 1000 : (item.duration || 0);
+    const desiredLike = item.is_liked === false || item.is_liked === 0 ? 0 : 1;
+
+    const availableRows = allRows.filter(r => !matchedTrackIds.has(r.id));
+    let targetTrack = null;
+
+    // Tier 1: exact or suffix file path match with path segment boundary
+    if (itemPath) {
+      const normItemPath = itemPath.replace(/^\/+/, '');
+      targetTrack = availableRows.find(r => {
+        const fp = (r.file_path || "").replace(/\\/g, '/').toLowerCase();
+        const fn = (r.file_name || "").toLowerCase();
+        return fp === normItemPath ||
+               fp.endsWith('/' + normItemPath) ||
+               fn === normItemPath;
+      });
+    }
+
+    // Tier 2: Normalized filename + duration match (within 3 seconds)
+    if (!targetTrack && itemFileName) {
+      const normItemFile = normalizeFilename(itemFileName);
+      if (normItemFile) {
+        targetTrack = availableRows.find(r => {
+          const normFile = normalizeFilename(r.file_name);
+          if (normFile === normItemFile) {
+            if (itemDuration > 0 && r.duration > 0) {
+              return Math.abs(r.duration - itemDuration) <= 3;
+            }
+            return true;
+          }
+          return false;
+        });
+      }
+    }
+
+    // Tier 3: Title + Artist match
+    if (!targetTrack && itemTitle && itemArtist) {
+      targetTrack = availableRows.find(r => {
+        return normalizeText(r.title) === itemTitle && normalizeText(r.artist) === itemArtist;
+      });
+    }
+
+    if (targetTrack) {
+      matchedTrackIds.add(targetTrack.id);
+      matched++;
+      if (targetTrack.is_liked !== desiredLike) {
+        await run("UPDATE tracks SET is_liked = ?, updated_at = ? WHERE id = ?", [desiredLike, now, targetTrack.id]);
+        targetTrack.is_liked = desiredLike;
+        updated++;
+      }
+    }
+  }
+
+  return { total: items.length, matched, updated };
+}
+
+function buildMixPreviewTracks(tracks) {
+  const withCover = tracks.filter(t => t.has_cover);
+  const withoutCover = tracks.filter(t => !t.has_cover);
+  return [...withCover, ...withoutCover].slice(0, 4).map(t => ({
+    id: t.id,
+    title: t.title || t.file_name,
+    artist: t.artist || "Unknown Artist",
+    has_cover: t.has_cover,
+    cover_v: t.cover_v
+  }));
+}
+
+async function getSmartMixes() {
+  const rawRows = await all("SELECT * FROM tracks ORDER BY is_liked DESC, updated_at DESC, id ASC");
+  const allTracks = rawRows.map(r => formatTrack(r));
+
+  const styleMap = new Map();
+  const parentMap = new Map();
+  const decadeMap = new Map();
+
+  for (const t of allTracks) {
+    if (t.parent_genre) {
+      if (!parentMap.has(t.parent_genre)) parentMap.set(t.parent_genre, []);
+      parentMap.get(t.parent_genre).push(t);
+    }
+    const trackStyles = Array.isArray(t.styles) && t.styles.length > 0 ? t.styles : (t.genre ? [t.genre] : []);
+    for (const st of trackStyles) {
+      if (!st) continue;
+      if (!styleMap.has(st)) styleMap.set(st, []);
+      styleMap.get(st).push(t);
+    }
+    if (t.decade) {
+      if (!decadeMap.has(t.decade)) decadeMap.set(t.decade, []);
+      decadeMap.get(t.decade).push(t);
+    }
+  }
+
+  const styleGradients = [
+    ["#6366f1", "#a855f7"],
+    ["#ec4899", "#f43f5e"],
+    ["#06b6d4", "#3b82f6"],
+    ["#10b981", "#059669"],
+    ["#f59e0b", "#ef4444"],
+    ["#8b5cf6", "#ec4899"],
+    ["#14b8a6", "#6366f1"],
+    ["#3b82f6", "#1d4ed8"]
+  ];
+
+  const style_mixes = [];
+  let gradIdx = 0;
+
+  // Top Subgenre / Style Mixes (prioritize multi-style specific mixes first)
+  const sortedStyles = Array.from(styleMap.entries())
+    .filter(([_, list]) => list.length >= 1)
+    .sort((a, b) => b[1].length - a[1].length);
+
+  for (const [styleName, tracks] of sortedStyles.slice(0, 14)) {
+    const sampleParent = tracks.find(t => t.parent_genre)?.parent_genre || "Mix";
+    const sampleArtists = Array.from(new Set(tracks.map(t => t.artist).filter(Boolean))).slice(0, 3).join(", ");
+    style_mixes.push({
+      id: `style:${styleName}`,
+      name: `${styleName} Mix`,
+      subtitle: `${sampleParent} • ${tracks.length} lagu`,
+      description: sampleArtists ? `Menampilkan ${sampleArtists} dan lainnya` : `Koleksi ${styleName} pilihan dari katalog lokalmu`,
+      category: "style",
+      filter_type: "style",
+      filter_value: styleName,
+      badge: sampleParent,
+      gradient: styleGradients[gradIdx++ % styleGradients.length],
+      track_count: tracks.length,
+      preview_tracks: buildMixPreviewTracks(tracks),
+      tracks
+    });
+  }
+
+  // Also add Macro Parent Genre Mixes if not already identically named
+  const sortedParents = Array.from(parentMap.entries())
+    .filter(([pName, list]) => list.length >= 1 && !style_mixes.some(m => m.filter_value.toLowerCase() === pName.toLowerCase()))
+    .sort((a, b) => b[1].length - a[1].length);
+
+  for (const [parentName, tracks] of sortedParents) {
+    const sampleArtists = Array.from(new Set(tracks.map(t => t.artist).filter(Boolean))).slice(0, 3).join(", ");
+    style_mixes.push({
+      id: `parent:${parentName}`,
+      name: `${parentName} Essentials`,
+      subtitle: `Genre Induk • ${tracks.length} lagu`,
+      description: sampleArtists ? `Menampilkan ${sampleArtists} dan lainnya` : `Semua lagu ${parentName} terbaik di perpustakaanmu`,
+      category: "style",
+      filter_type: "parent_genre",
+      filter_value: parentName,
+      badge: "Macro Genre",
+      gradient: styleGradients[gradIdx++ % styleGradients.length],
+      track_count: tracks.length,
+      preview_tracks: buildMixPreviewTracks(tracks),
+      tracks
+    });
+  }
+
+  // Curated Mood & Vibe Mixes
+  const moodDefinitions = [
+    {
+      id: "mood:Chill & Relax",
+      name: "Chill & Relax Mix",
+      badge: "Chill Vibe",
+      gradient: ["#0ea5e9", "#6366f1"],
+      description: "Lagu santai, akustik, dreamy, dan menenangkan untuk bersantai",
+      matcher: (t) => {
+        const moods = (t.mood || []).map(m => m.toLowerCase());
+        const tags = (t.tags || []).map(tg => tg.toLowerCase());
+        const tempo = (t.tempo || "").toLowerCase();
+        return moods.some(m => ["chill", "dreamy", "romantic"].includes(m)) ||
+          tags.some(tg => ["chill", "relax", "acoustic", "lo-fi", "ambient", "warm", "sunset", "coffee-shop"].includes(tg)) ||
+          tempo.includes("slow");
+      }
+    },
+    {
+      id: "mood:High Energy Booster",
+      name: "High Energy & Workout",
+      badge: "Energy",
+      gradient: ["#f97316", "#ef4444"],
+      description: "Beat cepat, bass kuat, dan lagu penuh energi untuk olahraga atau semangat",
+      matcher: (t) => {
+        const moods = (t.mood || []).map(m => m.toLowerCase());
+        const tags = (t.tags || []).map(tg => tg.toLowerCase());
+        const tempo = (t.tempo || "").toLowerCase();
+        return moods.some(m => ["energetic", "aggressive", "party/groovy"].includes(m)) ||
+          tags.some(tg => ["energetic", "workout", "gym", "festival", "club", "high-energy", "heavy-bass", "dance", "running"].includes(tg)) ||
+          tempo.includes("fast");
+      }
+    },
+    {
+      id: "mood:Late Night Drive",
+      name: "Late Night & Melancholic",
+      badge: "Late Night",
+      gradient: ["#312e81", "#7e22ce"],
+      description: "Nuansa malam, emosional, gelap, dan reflektif untuk perjalanan malam",
+      matcher: (t) => {
+        const moods = (t.mood || []).map(m => m.toLowerCase());
+        const tags = (t.tags || []).map(tg => tg.toLowerCase());
+        return moods.some(m => ["melancholic", "dark", "dreamy"].includes(m)) ||
+          tags.some(tg => ["late-night-drive", "melancholic", "dark", "night", "sad", "emotional", "synthwave", "rainy-day"].includes(tg));
+      }
+    },
+    {
+      id: "mood:Focus & Flow",
+      name: "Focus & Atmospheric",
+      badge: "Deep Focus",
+      gradient: ["#059669", "#0284c7"],
+      description: "Atmosferik, mengalir, dan cocok untuk kerja, coding, atau belajar",
+      matcher: (t) => {
+        const moods = (t.mood || []).map(m => m.toLowerCase());
+        const tags = (t.tags || []).map(tg => tg.toLowerCase());
+        const tempo = (t.tempo || "").toLowerCase();
+        return moods.some(m => ["focus/atmospheric", "chill", "dreamy"].includes(m)) ||
+          tags.some(tg => ["focus", "focus/atmospheric", "study", "coding", "atmospheric", "instrumental", "progressive", "deep"].includes(tg)) ||
+          tempo.includes("mid");
+      }
+    },
+    {
+      id: "mood:Uplifting & Feel Good",
+      name: "Uplifting & Feel Good",
+      badge: "Feel Good",
+      gradient: ["#ec4899", "#f59e0b"],
+      description: "Melodi ceria, euforia, dan groovy yang menaikkan mood seharian",
+      matcher: (t) => {
+        const moods = (t.mood || []).map(m => m.toLowerCase());
+        const tags = (t.tags || []).map(tg => tg.toLowerCase());
+        return moods.some(m => ["uplifting", "party/groovy", "romantic"].includes(m)) ||
+          tags.some(tg => ["uplifting", "party/groovy", "party", "groovy", "summer", "feel-good", "euphoric", "road-trip", "happy"].includes(tg));
+      }
+    }
+  ];
+
+  const mood_mixes = [];
+  for (const def of moodDefinitions) {
+    const matched = allTracks.filter(def.matcher);
+    if (matched.length > 0) {
+      mood_mixes.push({
+        id: def.id,
+        name: def.name,
+        subtitle: `${def.badge} • ${matched.length} lagu`,
+        description: def.description,
+        category: "mood",
+        filter_type: "mood_preset",
+        filter_value: def.name,
+        badge: def.badge,
+        gradient: def.gradient,
+        track_count: matched.length,
+        preview_tracks: buildMixPreviewTracks(matched),
+        tracks: matched
+      });
+    }
+  }
+
+  // Also add individual Standard Moods that have tracks
+  for (const stdMood of STANDARD_MOODS) {
+    const matched = allTracks.filter(t => (t.mood || []).some(m => m.toLowerCase() === stdMood.toLowerCase()));
+    if (matched.length > 0) {
+      mood_mixes.push({
+        id: `mood_tag:${stdMood}`,
+        name: `${stdMood} Vibes`,
+        subtitle: `Mood • ${matched.length} lagu`,
+        description: `Lagu-lagu dengan nuansa ${stdMood} di katalogmu`,
+        category: "mood",
+        filter_type: "mood",
+        filter_value: stdMood,
+        badge: stdMood,
+        gradient: styleGradients[gradIdx++ % styleGradients.length],
+        track_count: matched.length,
+        preview_tracks: buildMixPreviewTracks(matched),
+        tracks: matched
+      });
+    }
+  }
+
+  // Decade Time Machine Mixes
+  const decadeGradients = {
+    "2020s": ["#ec4899", "#8b5cf6"],
+    "2010s": ["#3b82f6", "#06b6d4"],
+    "2000s": ["#f59e0b", "#ec4899"],
+    "1990s": ["#10b981", "#3b82f6"],
+    "1980s": ["#f43f5e", "#a855f7"],
+    "1970s": ["#d97706", "#b45309"]
+  };
+
+  const decade_mixes = [];
+  const sortedDecades = Array.from(decadeMap.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+  for (const [dec, tracks] of sortedDecades) {
+    if (tracks.length === 0) continue;
+    const sampleArtists = Array.from(new Set(tracks.map(t => t.artist).filter(Boolean))).slice(0, 3).join(", ");
+    decade_mixes.push({
+      id: `decade:${dec}`,
+      name: `${dec} Time Machine`,
+      subtitle: `Era ${dec} • ${tracks.length} lagu`,
+      description: sampleArtists ? `Hits ${dec} dari ${sampleArtists} dan lainnya` : `Koleksi musik terbaik dari era ${dec}`,
+      category: "decade",
+      filter_type: "decade",
+      filter_value: dec,
+      badge: dec,
+      gradient: decadeGradients[dec] || ["#6366f1", "#14b8a6"],
+      track_count: tracks.length,
+      preview_tracks: buildMixPreviewTracks(tracks),
+      tracks
+    });
+  }
+
+  return {
+    style_mixes,
+    mood_mixes,
+    decade_mixes,
+    all_mixes: [...style_mixes, ...mood_mixes, ...decade_mixes]
+  };
+}
+
+async function getSongRadio(seedTrackId, limit = 30) {
+  const seed = await getTrack(seedTrackId);
+  if (!seed) return null;
+
+  const rawRows = await all("SELECT * FROM tracks WHERE id != ?", [seedTrackId]);
+  const candidates = rawRows.map(r => formatTrack(r));
+
+  const seedStyles = new Set((seed.styles || []).map(s => s.toLowerCase()));
+  if (seed.genre) seedStyles.add(seed.genre.toLowerCase());
+  const seedMoods = new Set((seed.mood || []).map(m => m.toLowerCase()));
+  const seedTags = new Set((seed.tags || []).map(t => t.toLowerCase()));
+  const seedParent = (seed.parent_genre || "").toLowerCase();
+  const seedDecade = (seed.decade || "").toLowerCase();
+  const seedTempo = (seed.tempo || "").toLowerCase();
+  const seedArtist = (seed.artist || "").toLowerCase();
+
+  const scored = candidates.map(cand => {
+    let score = 0;
+    const candStyles = (cand.styles || []).map(s => s.toLowerCase());
+    if (cand.genre && !candStyles.includes(cand.genre.toLowerCase())) candStyles.push(cand.genre.toLowerCase());
+
+    for (const st of candStyles) {
+      if (seedStyles.has(st)) score += 3.0;
+    }
+
+    const candMoods = (cand.mood || []).map(m => m.toLowerCase());
+    for (const m of candMoods) {
+      if (seedMoods.has(m)) score += 2.0;
+    }
+
+    if (seedParent && (cand.parent_genre || "").toLowerCase() === seedParent) {
+      score += 1.5;
+    }
+
+    const candTags = (cand.tags || []).map(t => t.toLowerCase());
+    for (const tg of candTags) {
+      if (seedTags.has(tg)) score += 0.5;
+    }
+
+    if (seedDecade && (cand.decade || "").toLowerCase() === seedDecade) {
+      score += 1.0;
+    }
+
+    if (seedTempo && cand.tempo) {
+      const cTempo = cand.tempo.toLowerCase();
+      if (cTempo === seedTempo || (seedTempo.includes("fast") && cTempo.includes("fast")) || (seedTempo.includes("slow") && cTempo.includes("slow")) || (seedTempo.includes("mid") && cTempo.includes("mid"))) {
+        score += 1.0;
+      }
+    }
+
+    if (seedArtist && seedArtist !== "unknown artist" && (cand.artist || "").toLowerCase() === seedArtist) {
+      score += 1.2;
+    }
+
+    if (cand.is_liked) score += 0.25;
+
+    return { track: cand, score: Math.round(score * 100) / 100 };
+  });
+
+  scored.sort((a, b) => b.score - a.score || (b.track.is_liked - a.track.is_liked));
+
+  // Take top matching tracks (if some have score > 0, prioritize them; otherwise fallback to catalog)
+  const positiveMatches = scored.filter(item => item.score > 0);
+  const chosen = (positiveMatches.length >= 5 ? positiveMatches : scored).slice(0, limit).map(item => ({
+    ...item.track,
+    radio_score: item.score
+  }));
+
+  const fullQueue = [seed, ...chosen];
+  return {
+    seed: seed,
+    seed_track: seed,
+    name: `${seed.title || seed.file_name} Radio`,
+    subtitle: `Radio berdasarkan ${seed.artist || "lagu pilihanmu"} • ${fullQueue.length} lagu`,
+    tracks: fullQueue,
+    total: fullQueue.length
+  };
+}
+
 module.exports = {
   getDb,
   initDb,
@@ -686,5 +1320,10 @@ module.exports = {
   deletePlaylist,
   addTracksToPlaylist,
   removeTrackFromPlaylist,
-  exportPlaylistM3u
+  exportPlaylistM3u,
+  exportAllMetadata,
+  exportLikedTracks,
+  importLikedTracks,
+  getSmartMixes,
+  getSongRadio
 };

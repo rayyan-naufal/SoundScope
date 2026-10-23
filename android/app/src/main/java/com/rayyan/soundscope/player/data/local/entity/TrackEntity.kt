@@ -33,6 +33,9 @@ data class TrackEntity(
     val parentGenre: String? = null,
     val genre: String? = null,
     val subGenre: String? = null,
+    val styles: String? = null,
+    val mood: String? = null,
+    val tags: String? = null,
     val tempo: String? = null,
     val durationMs: Long = 0L,
     val bitrate: Int = 0,
@@ -40,4 +43,28 @@ data class TrackEntity(
     val coverUriString: String? = null,
     val isLiked: Boolean = false,
     val dateAdded: Long = System.currentTimeMillis()
-)
+) {
+    fun stylesList(): List<String> {
+        val raw = if (!styles.isNullOrBlank()) {
+            styles.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        } else {
+            buildList {
+                if (!genre.isNullOrBlank()) add(genre.trim())
+                if (!subGenre.isNullOrBlank()) {
+                    subGenre.split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(it) }
+                }
+            }
+        }
+        return raw.distinctBy { it.lowercase() }
+    }
+
+    fun moodList(): List<String> {
+        if (mood.isNullOrBlank()) return emptyList()
+        return mood.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+    }
+
+    fun tagsList(): List<String> {
+        if (tags.isNullOrBlank()) return emptyList()
+        return tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+    }
+}

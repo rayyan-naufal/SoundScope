@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Dict, Any, Optional, List
 import google.generativeai as genai
 from config import load_settings, MODEL_CASCADE
-from services.taxonomy import resolve_genre_hierarchy, format_track_tags
+from services.taxonomy import resolve_genre_hierarchy, resolve_full_taxonomy, format_track_tags
 
 class RateLimitError(RuntimeError):
     """Raised when Gemini API quota or requests-per-minute (15 RPM) rate limit is exhausted."""
@@ -52,28 +52,42 @@ def should_focus_tempo_only(track_info: Dict[str, Any]) -> bool:
    settings = load_settings()
    if not settings.get("analyze_tempo", True):
        return False
-   hierarchy_present = any((track_info.get(field) or "").strip() for field in ["parent_genre", "genre", "sub_genre"])
+   has_parent = bool((track_info.get("parent_genre") or "").strip())
+   has_styles = bool(track_info.get("styles") and len(track_info.get("styles")) > 0)
+   has_mood = bool(track_info.get("mood") and len(track_info.get("mood")) > 0)
    tempo_missing = not bool((track_info.get("tempo") or "").strip())
-   return hierarchy_present and tempo_missing
+   return has_parent and has_styles and has_mood and tempo_missing
 
 
 def finalize_tempo_only_result(track_info: Dict[str, Any], data: Dict[str, Any]) -> Dict[str, Any]:
    existing_parent = track_info.get("parent_genre") or data.get("parent_genre")
    existing_genre = track_info.get("genre") or data.get("genre")
    existing_sub = track_info.get("sub_genre") or data.get("sub_genre")
+   existing_styles = track_info.get("styles") or data.get("styles")
+   existing_mood = track_info.get("mood") or data.get("mood")
    existing_decade = track_info.get("decade") or data.get("decade")
    final_tags = data.get("tags") or track_info.get("tags") or []
-   p, g, s = resolve_genre_hierarchy(existing_parent, existing_genre, existing_sub)
+   resolved = resolve_full_taxonomy(existing_parent, existing_genre, existing_sub, existing_styles, existing_mood)
    merged = {
        "title": data.get("title") or track_info.get("title"),
        "artist": data.get("artist") or track_info.get("artist"),
        "release_year": data.get("release_year") if data.get("release_year") is not None else track_info.get("release_year"),
        "decade": existing_decade,
-       "parent_genre": p,
-       "genre": g,
-       "sub_genre": s,
+       "parent_genre": resolved["parent_genre"],
+       "genre": resolved["genre"],
+       "sub_genre": resolved["sub_genre"],
+       "styles": resolved["styles"],
+       "mood": resolved["mood"],
        "tempo": data.get("tempo") or track_info.get("tempo"),
-       "tags": format_track_tags(p, g, s, existing_decade, final_tags),
+       "tags": format_track_tags(
+           resolved["parent_genre"],
+           resolved["genre"],
+           resolved["sub_genre"],
+           existing_decade,
+           final_tags,
+           resolved["styles"],
+           resolved["mood"],
+       ),
        "notes": data.get("notes") or "",
        "confidence": data.get("confidence") or "medium",
    }
@@ -84,35 +98,44 @@ def finalize_tempo_only_result(track_info: Dict[str, Any], data: Dict[str, Any])
 
 def get_system_instruction(include_tempo: bool = True, focus_tempo_only: bool = False) -> str:
    tempo_instruction = (
-       "10. tempo: The tempo/pace of the track. MUST be one of: 'Slow', 'Mid-tempo', 'Fast', 'Very Fast'. "
+       "9. tempo: The tempo/pace of the track. MUST be one of: 'Slow', 'Mid-tempo', 'Fast', 'Very Fast'. "
        "Optionally include estimated BPM if recognized (e.g. 'Slow (~75 BPM)', 'Mid-tempo (~108 BPM)', 'Fast (~128 BPM)', 'Very Fast (~150+ BPM)').\n"
        if include_tempo else ""
    )
    if focus_tempo_only:
-       return f"""You are a music metadata quality assistant. Preserve the existing genre hierarchy exactly as provided and do NOT reclassify parent_genre, genre, or sub_genre.
+       return f"""You are a music metadata quality assistant. Preserve the existing genre hierarchy, styles, and mood exactly as provided and do NOT reclassify them.
 
-Your task is only to determine the track tempo/pace for a song that already has a valid genre hierarchy.
+Your task is only to determine the track tempo/pace for a song that already has valid 3D music metadata.
 
 Rules:
-1. Keep parent_genre, genre, and sub_genre unchanged from the provided values.
+1. Keep parent_genre, styles, mood, genre, and sub_genre unchanged from the provided values.
 2. Only update the tempo field.
 3. If tempo is uncertain, choose the closest valid value: Slow, Mid-tempo, Fast, or Very Fast.
 4. notes should be brief and mention that the hierarchy was preserved while tempo was refreshed.
 {tempo_instruction}"""
-   return f"""You are an expert musicologist and audio archivist. Your job is to classify music tracks into an accurate, structured genre hierarchy and identify their original release year and decade.
+   return f"""You are an expert musicologist, Spotify playlist curator, and audio archivist. Your job is to classify music tracks using the "3-Dimensional Music Matrix" (Styles + Mood + Context/Era) so they can power an intelligent offline Spotify-style recommendation and smart mix engine.
  
 CRITICAL PRIORITY RULES:
 1. parent_genre (ABSOLUTE HIGHEST PRIORITY): Broad macro-category. MUST be non-null and strictly chosen from one of these 14 categories:
    ["EDM", "Pop", "Rock", "Metal", "Hip Hop", "R&B", "Electronic", "Latin", "Country", "Jazz", "Classical", "Folk", "Reggae", "Blues"].
    Never leave parent_genre empty or null under any circumstance.
-2. genre (SECONDARY PRIORITY): The recognized core genre within that parent category (e.g. "Techno", "House", "Nu Metal", "Heavy Metal", "Dance-Pop", "Trap", "Indie Rock", "Synth-Pop", "Boom Bap", "Neo-Soul", "Afrobeats").
-3. sub_genre (TERTIARY / LOWEST PRIORITY): A DISTINCT micro-genre, style, scene, or movement that is MORE SPECIFIC than genre. It MUST NOT be the same as genre. Examples of valid (genre -> sub_genre) pairs: (Eurodance -> Euro-Pop), (Eurodance -> Euro House), (Trip Hop -> Bristol Sound), (Trip Hop -> Dark Trip Hop), (Groove Metal -> Southern Groove Metal), (Pop-Rock -> Power Pop), (Pop-Rock -> Arena Pop Rock), (New Jack Swing -> New Jill Swing), (Rap Metal -> Funk Metal), (Boom Bap -> East Coast Boom Bap), (House -> Deep House), (Techno -> Acid Techno). If you truly cannot identify a sub_genre more specific than genre, return null — NEVER duplicate the genre value.
-4. release_year: Integer representing the official first release year of the song/single/album (e.g. 2021).
+2. styles (MULTI-SUBGENRE DNA — 1 TO 4 ITEMS): An array of 1 to 4 specific musical styles/subgenres ordered by dominance:
+   - Minimum 1 item for purist tracks (e.g. ["Hard Rock"] or ["Baroque"]).
+   - Typically 2 to 3 items for most modern/hybrid tracks (e.g. ["Synth-Pop", "Electropop", "Dream Pop"] or ["Alternative Rock", "Nu Metal", "Rap Rock"]).
+   - Hard maximum of 4 items only for heavily crossover tracks.
+   - Do NOT repeat parent_genre inside styles if more specific subgenres exist.
+3. mood (EMOTIONAL VIBE — 1 TO 2 ITEMS): An array of 1 to 2 emotional descriptors strictly chosen from this standardized vocabulary:
+   ["Chill", "Energetic", "Melancholic", "Dark", "Dreamy", "Uplifting", "Romantic", "Focus/Atmospheric", "Aggressive", "Party/Groovy"].
+4. release_year: Integer representing the official first release year of the song/single/album (e.g. 2000).
 5. decade: Formatted string representing the decade (e.g. "2000s", "2010s", "2020s", "1990s", "1980s", "1970s").
-6. tags: A list of 5-8 concise tags for searching, strictly starting with: [decade, parent_genre, genre, sub_genre, and 1-3 mood/style tags].
+6. tags (RICH DISCOVERY INDEX — 8 TO 15+ ITEMS): A rich array of 8 to 15+ concise search & discovery tags covering:
+   - The track's styles, subgenres, mood, and decade
+   - Listening activities & contexts (e.g. "workout", "gym", "late-night-drive", "study", "focus", "party", "road-trip", "gaming", "rainy-day")
+   - Musical textures, production & instruments (e.g. "heavy-bass", "synth-heavy", "distorted-guitar", "piano-riff", "acoustic", "female-vocals", "male-vocals", "808-drums", "anthemic-chorus")
+   - Cultural/aesthetic vibes (e.g. "y2k", "nostalgic", "retro", "cyberpunk", "underground", "summer-vibes")
 7. title: Cleaned canonical track title (without rip artifacts like 'Official Audio' or 'MP3').
 8. artist: Cleaned canonical primary artist name.
-9. notes: A concise 1-sentence explanation of why this classification was chosen.
+9. notes: A concise 1-sentence explanation of why this classification and mood were chosen.
 {tempo_instruction}"""
  
 def analyze_track_metadata(track_info: Dict[str, Any]) -> Dict[str, Any]:
@@ -157,7 +180,7 @@ Return strictly a JSON object with only the tempo/pace fields needed for this up
 }}
 """
     else:
-        prompt = f"""Analyze this track:
+        prompt = f"""Analyze this track using the 3-Dimensional Music Matrix:
 - Filename: "{filename}"
 - Artist: "{artist}"
 - Title: "{title}"
@@ -165,17 +188,17 @@ Return strictly a JSON object with only the tempo/pace fields needed for this up
 - Existing Genre hint: "{existing_genre}"
 - Existing Year hint: "{existing_year}"
  
-Return strictly a JSON object conforming to this schema (parent_genre is strictly mandatory):
+Return strictly a JSON object conforming to this schema (parent_genre is strictly mandatory, styles has 1-4 items, mood has 1-2 items, tags has 8-15+ rich items):
 {{
-  "title": "Clean track title",
-  "artist": "Clean artist name",
-  "release_year": 2021,
-  "decade": "2020s",
-  "parent_genre": "EDM",
-  "genre": "Techno",
-  "sub_genre": "Acid Techno"{tempo_field_schema},
-  "tags": ["2020s", "EDM", "Techno", "Acid Techno", "Peak Time"],
-  "notes": "Released in 2021 by Maddix; combines acid basslines with peak-time techno.",
+  "title": "In the End",
+  "artist": "Linkin Park",
+  "release_year": 2000,
+  "decade": "2000s",
+  "parent_genre": "Rock",
+  "styles": ["Alternative Rock", "Nu Metal", "Rap Rock"],
+  "mood": ["Aggressive", "Melancholic"]{tempo_field_schema},
+  "tags": ["2000s", "Rock", "Alternative Rock", "Nu Metal", "Rap Rock", "Aggressive", "Melancholic", "workout", "gym hype", "angst", "nostalgic", "y2k", "piano riff", "distorted guitar", "rap verses"],
+  "notes": "Iconic 2000 nu metal crossover blending melancholic piano hooks, rap verses, and heavy alternative rock choruses.",
   "confidence": "high"
 }}
 """
@@ -226,14 +249,30 @@ Return strictly a JSON object conforming to this schema (parent_genre is strictl
                 print(f"[{track_info.get('file_name', '')}] Successfully refreshed tempo only using {model_name}.")
                 return merged
 
-            # Strict hierarchy resolution: ensure parent_genre is NEVER missing or invalid
-            p, g, s = resolve_genre_hierarchy(data.get("parent_genre"), data.get("genre"), data.get("sub_genre"))
-            data["parent_genre"] = p
-            data["genre"] = g
-            data["sub_genre"] = s
-            data["tags"] = format_track_tags(p, g, s, data.get("decade"), data.get("tags"))
+            # Strict 3D taxonomy resolution: ensure parent_genre is NEVER missing or invalid
+            resolved = resolve_full_taxonomy(
+                data.get("parent_genre"),
+                data.get("genre"),
+                data.get("sub_genre"),
+                data.get("styles"),
+                data.get("mood"),
+            )
+            data["parent_genre"] = resolved["parent_genre"]
+            data["genre"] = resolved["genre"]
+            data["sub_genre"] = resolved["sub_genre"]
+            data["styles"] = resolved["styles"]
+            data["mood"] = resolved["mood"]
+            data["tags"] = format_track_tags(
+                resolved["parent_genre"],
+                resolved["genre"],
+                resolved["sub_genre"],
+                data.get("decade"),
+                data.get("tags"),
+                resolved["styles"],
+                resolved["mood"],
+            )
                     
-            print(f"[{track_info.get('file_name', '')}] Successfully analyzed using {model_name} ({p} -> {g})!")
+            print(f"[{track_info.get('file_name', '')}] Successfully analyzed using {model_name} ({resolved['parent_genre']} -> {resolved['styles']})!")
             return data
             
         except Exception as e:
@@ -332,7 +371,7 @@ Return strictly a JSON object containing only:
 """
         else:
             prompt = f"""
-Listen to this audio clip and analyze the musical composition (rhythm, instruments, production, vocal style, tempo).
+Listen to this audio clip and analyze the musical composition (rhythm, instruments, production, vocal style, tempo, mood).
 Metadata context:
 - Filename: "{track_info.get('file_name', '')}"
 - Artist: "{track_info.get('artist', '')}"
@@ -342,9 +381,9 @@ Determine:
 1. Canonical Track Title and Artist
 2. Release Year and Decade
 3. parent_genre (Must be one of: EDM, Pop, Rock, Metal, Hip Hop, R&B, Electronic, Latin, Country, Jazz, Classical, Folk, Reggae, Blues)
-4. genre (Core genre, e.g. Techno, Nu Metal, House, Synth-Pop, Drill)
-5. sub_genre (Specific subgenre, e.g. Acid Techno, Heavy Bass, Nu-Disco)
-6. tags (Array of strings)
+4. styles (Array of 1 to 4 specific subgenres/styles ordered by dominance, e.g. ["Alternative Rock", "Nu Metal", "Rap Rock"])
+5. mood (Array of 1 to 2 standardized moods from: Chill, Energetic, Melancholic, Dark, Dreamy, Uplifting, Romantic, Focus/Atmospheric, Aggressive, Party/Groovy)
+6. tags (Rich array of 8 to 15+ discovery tags covering styles, mood, activities like workout/night-drive, and instruments/textures)
 7. notes (Sound acoustic analysis observations)
 {tempo_prompt_line}
 Return strictly a JSON object conforming to the defined schema.
@@ -390,14 +429,30 @@ Return strictly a JSON object conforming to the defined schema.
                     print(f"[{track_info.get('file_name', '')}] Audio tempo refresh succeeded using {model_name}.")
                     return merged
 
-                # Strict hierarchy resolution
-                p, g, s = resolve_genre_hierarchy(data.get("parent_genre"), data.get("genre"), data.get("sub_genre"))
-                data["parent_genre"] = p
-                data["genre"] = g
-                data["sub_genre"] = s
-                data["tags"] = format_track_tags(p, g, s, data.get("decade"), data.get("tags"))
+                # Strict 3D taxonomy resolution
+                resolved = resolve_full_taxonomy(
+                    data.get("parent_genre"),
+                    data.get("genre"),
+                    data.get("sub_genre"),
+                    data.get("styles"),
+                    data.get("mood"),
+                )
+                data["parent_genre"] = resolved["parent_genre"]
+                data["genre"] = resolved["genre"]
+                data["sub_genre"] = resolved["sub_genre"]
+                data["styles"] = resolved["styles"]
+                data["mood"] = resolved["mood"]
+                data["tags"] = format_track_tags(
+                    resolved["parent_genre"],
+                    resolved["genre"],
+                    resolved["sub_genre"],
+                    data.get("decade"),
+                    data.get("tags"),
+                    resolved["styles"],
+                    resolved["mood"],
+                )
                         
-                print(f"[{track_info.get('file_name', '')}] Audio analysis succeeded using {model_name} ({p} -> {g})!")
+                print(f"[{track_info.get('file_name', '')}] Audio analysis succeeded using {model_name} ({resolved['parent_genre']} -> {resolved['styles']})!")
                 return data
             except Exception as e:
                 last_error = e

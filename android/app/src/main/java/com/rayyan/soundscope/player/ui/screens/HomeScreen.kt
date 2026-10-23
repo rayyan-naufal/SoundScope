@@ -67,6 +67,7 @@ import com.rayyan.soundscope.player.ui.theme.TextSecondary
 import com.rayyan.soundscope.player.ui.theme.TextTertiary
 import com.rayyan.soundscope.player.ui.viewmodel.LibraryViewModel
 import com.rayyan.soundscope.player.ui.viewmodel.PlayerViewModel
+import com.rayyan.soundscope.player.ui.viewmodel.SmartMix
 
 @Composable
 fun HomeScreen(
@@ -82,8 +83,13 @@ fun HomeScreen(
     val totalDurationMs by libraryViewModel.totalDurationMs.collectAsState()
     val scanProgress by libraryViewModel.scanProgress.collectAsState()
     val recentlyAdded by libraryViewModel.recentlyAddedTracks.collectAsState()
+    val allTracks by libraryViewModel.allTracks.collectAsState()
+    val smartMixes by libraryViewModel.smartMixes.collectAsState()
     val parentGenres by libraryViewModel.distinctParentGenres.collectAsState()
     val decades by libraryViewModel.distinctDecades.collectAsState()
+
+    val styleMixes = smartMixes.filter { it.category == "style" }
+    val moodMixes = smartMixes.filter { it.category == "mood" }
 
     LazyColumn(
         modifier = modifier
@@ -297,9 +303,9 @@ fun HomeScreen(
                         .background(SoundScopeSurfaceElevated)
                         .border(1.dp, SoundScopeBorder, RoundedCornerShape(12.dp))
                         .clickable {
-                            val all = recentlyAdded
-                            if (all.isNotEmpty()) {
-                                playerViewModel.playQueue(all.shuffled(), 0)
+                            val pool = if (allTracks.isNotEmpty()) allTracks else recentlyAdded
+                            if (pool.isNotEmpty()) {
+                                playerViewModel.playQueue(pool.shuffled(), 0)
                             }
                         }
                         .padding(16.dp)
@@ -336,6 +342,56 @@ fun HomeScreen(
                                 fontSize = 11.sp
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // Section: Style & Genre Mixes (Spotify-style Auto Mixes)
+        if (styleMixes.isNotEmpty()) {
+            item {
+                Spacer(modifier = Modifier.height(16.dp))
+                SectionHeader(title = "Mix Style & Genre Untukmu")
+                Spacer(modifier = Modifier.height(8.dp))
+
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(styleMixes, key = { it.id }) { mix ->
+                        SmartMixHomeCard(
+                            mix = mix,
+                            onClick = {
+                                if (mix.tracks.isNotEmpty()) {
+                                    playerViewModel.playQueue(mix.tracks, 0)
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Section: Mood & Vibe Mixes
+        if (moodMixes.isNotEmpty()) {
+            item {
+                Spacer(modifier = Modifier.height(18.dp))
+                SectionHeader(title = "Suasana & Mood")
+                Spacer(modifier = Modifier.height(8.dp))
+
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(moodMixes, key = { it.id }) { mix ->
+                        SmartMixHomeCard(
+                            mix = mix,
+                            onClick = {
+                                if (mix.tracks.isNotEmpty()) {
+                                    playerViewModel.playQueue(mix.tracks, 0)
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -544,5 +600,145 @@ fun CategoryCard(
                 fontWeight = FontWeight.Medium
             )
         }
+    }
+}
+
+@Composable
+fun SmartMixHomeCard(
+    mix: SmartMix,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .width(142.dp)
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(142.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(Color(mix.color1), Color(mix.color2))
+                    )
+                )
+                .border(1.dp, SoundScopeBorder, RoundedCornerShape(12.dp))
+        ) {
+            val covers = mix.tracks.mapNotNull { it.coverUriString }.distinct().take(4)
+            if (covers.size >= 4) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        AsyncImage(
+                            model = covers[0],
+                            contentDescription = null,
+                            modifier = Modifier.weight(1f).fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                        AsyncImage(
+                            model = covers[1],
+                            contentDescription = null,
+                            modifier = Modifier.weight(1f).fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        AsyncImage(
+                            model = covers[2],
+                            contentDescription = null,
+                            modifier = Modifier.weight(1f).fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                        AsyncImage(
+                            model = covers[3],
+                            contentDescription = null,
+                            modifier = Modifier.weight(1f).fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                }
+            } else if (covers.isNotEmpty()) {
+                AsyncImage(
+                    model = covers[0],
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            }
+
+            // Gradient overlay for text/badge visibility
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.25f),
+                                Color.Black.copy(alpha = 0.65f)
+                            )
+                        )
+                    )
+                    .padding(10.dp)
+            ) {
+                Text(
+                    text = mix.badge.uppercase(),
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+
+                Text(
+                    text = mix.name,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(end = 34.dp)
+                )
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(SoundScopePrimary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = "Play Mix",
+                        tint = Color(0xFF101114),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = mix.name,
+            color = TextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Text(
+            text = "${mix.tracks.size} lagu • ${mix.subtitle}",
+            color = TextSecondary,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

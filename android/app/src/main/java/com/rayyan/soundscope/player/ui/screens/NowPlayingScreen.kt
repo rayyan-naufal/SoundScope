@@ -15,8 +15,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MusicNote
@@ -28,12 +32,14 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -83,6 +89,7 @@ fun NowPlayingScreen(
 
     var isDraggingSlider by remember { mutableStateOf(false) }
     var sliderPosition by remember { mutableFloatStateOf(0f) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
 
     val currentMs = if (isDraggingSlider) {
         sliderPosition.toLong()
@@ -140,14 +147,100 @@ fun NowPlayingScreen(
                 )
             }
 
-            IconButton(onClick = { playerViewModel.setQueueSheetVisible(true) }) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                    contentDescription = "Queue",
-                    tint = TextPrimary,
-                    modifier = Modifier.size(24.dp)
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { showSleepTimerDialog = true }) {
+                    val isTimerActive = playerState.sleepTimerMinutes != null
+                    Icon(
+                        imageVector = Icons.Default.Bedtime,
+                        contentDescription = "Sleep Timer",
+                        tint = if (isTimerActive) SoundScopePrimary else TextSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                IconButton(onClick = { playerViewModel.setQueueSheetVisible(true) }) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                        contentDescription = "Queue",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
+        }
+
+        // --- Sleep Timer Selection Dialog ---
+        if (showSleepTimerDialog) {
+            val options = listOf(
+                Pair("Off", 0),
+                Pair("15 Minutes", 15),
+                Pair("30 Minutes", 30),
+                Pair("45 Minutes", 45),
+                Pair("60 Minutes", 60),
+                Pair("End of This Track", -1)
+            )
+            AlertDialog(
+                onDismissRequest = { showSleepTimerDialog = false },
+                title = {
+                    Text(
+                        text = "Sleep Timer",
+                        color = TextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        options.forEach { (label, minutes) ->
+                            val isSelected = when (minutes) {
+                                0 -> playerState.sleepTimerMinutes == null
+                                else -> playerState.sleepTimerMinutes == minutes
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        playerViewModel.setSleepTimer(minutes)
+                                        showSleepTimerDialog = false
+                                    }
+                                    .padding(vertical = 12.dp, horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (isSelected) SoundScopePrimary else TextPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                )
+                                if (isSelected && playerState.sleepTimerMinutes != null) {
+                                    val statusText = if (minutes == -1) {
+                                        "Active"
+                                    } else {
+                                        val remSec = playerState.sleepTimerRemainingSeconds ?: 0L
+                                        val m = Math.ceil(remSec / 60.0).toInt()
+                                        if (m > 0) "${m}m" else "${remSec}s"
+                                    }
+                                    Text(
+                                        text = statusText,
+                                        color = SoundScopePrimary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showSleepTimerDialog = false }) {
+                        Text("Close", color = SoundScopePrimary)
+                    }
+                },
+                containerColor = SoundScopeSurface,
+                shape = RoundedCornerShape(16.dp)
+            )
         }
 
         Spacer(modifier = Modifier.weight(0.5f))
@@ -208,17 +301,25 @@ fun NowPlayingScreen(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                // Badges row
+                // Badges row (Parent Genre, Multi-Styles, Moods, Tempo, Decade)
                 Row(
-                    modifier = Modifier.padding(top = 6.dp),
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    val genreBadge = track.parentGenre ?: track.genre
-                    if (!genreBadge.isNullOrBlank()) {
-                        GenreBadge(text = genreBadge)
+                    val styles = track.stylesList()
+                    val moods = track.moodList()
+                    if (!track.parentGenre.isNullOrBlank()) {
+                        GenreBadge(text = track.parentGenre)
                     }
-                    if (!track.subGenre.isNullOrBlank() && track.subGenre != genreBadge) {
-                        GenreBadge(text = track.subGenre)
+                    for (s in styles) {
+                        if (s != track.parentGenre) {
+                            GenreBadge(text = s)
+                        }
+                    }
+                    for (m in moods) {
+                        GenreBadge(text = m)
                     }
                     if (!track.tempo.isNullOrBlank()) {
                         TempoBadge(tempo = track.tempo)

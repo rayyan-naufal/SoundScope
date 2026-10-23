@@ -373,10 +373,165 @@ def infer_parent_from_genre(genre_str: Optional[str]) -> Optional[str]:
 
     return None
 
+STANDARD_MOODS: List[str] = [
+    "Chill",
+    "Energetic",
+    "Melancholic",
+    "Dark",
+    "Dreamy",
+    "Uplifting",
+    "Romantic",
+    "Focus/Atmospheric",
+    "Aggressive",
+    "Party/Groovy",
+]
+
+MOOD_SYNONYMS: Dict[str, str] = {
+    "chill": "Chill",
+    "relaxed": "Chill",
+    "calm": "Chill",
+    "laid-back": "Chill",
+    "lo-fi": "Chill",
+    "energetic": "Energetic",
+    "upbeat": "Energetic",
+    "hype": "Energetic",
+    "high energy": "Energetic",
+    "driving": "Energetic",
+    "melancholic": "Melancholic",
+    "sad": "Melancholic",
+    "emotional": "Melancholic",
+    "nostalgic": "Melancholic",
+    "bittersweet": "Melancholic",
+    "dark": "Dark",
+    "moody": "Dark",
+    "brooding": "Dark",
+    "intense": "Dark",
+    "dreamy": "Dreamy",
+    "ethereal": "Dreamy",
+    "hypnotic": "Dreamy",
+    "floating": "Dreamy",
+    "uplifting": "Uplifting",
+    "happy": "Uplifting",
+    "euphoric": "Uplifting",
+    "feel-good": "Uplifting",
+    "inspiring": "Uplifting",
+    "romantic": "Romantic",
+    "sensual": "Romantic",
+    "intimate": "Romantic",
+    "warm": "Romantic",
+    "focus/atmospheric": "Focus/Atmospheric",
+    "focus": "Focus/Atmospheric",
+    "atmospheric": "Focus/Atmospheric",
+    "ambient": "Focus/Atmospheric",
+    "cinematic": "Focus/Atmospheric",
+    "instrumental": "Focus/Atmospheric",
+    "aggressive": "Aggressive",
+    "heavy": "Aggressive",
+    "angry": "Aggressive",
+    "raw": "Aggressive",
+    "cathartic": "Aggressive",
+    "party/groovy": "Party/Groovy",
+    "party": "Party/Groovy",
+    "groovy": "Party/Groovy",
+    "funky": "Party/Groovy",
+    "danceable": "Party/Groovy",
+    "club": "Party/Groovy",
+}
+
+def normalize_styles(
+    styles_input: Optional[ object ] = None,
+    fallback_genre: Optional[str] = None,
+    fallback_sub_genre: Optional[str] = None,
+    parent_genre: Optional[str] = None
+) -> List[str]:
+    import json
+    raw_list: List[str] = []
+    if isinstance(styles_input, list):
+        raw_list.extend(str(x) for x in styles_input if x)
+    elif isinstance(styles_input, str) and styles_input.strip():
+        try:
+            parsed = json.loads(styles_input)
+            if isinstance(parsed, list):
+                raw_list.extend(str(x) for x in parsed if x)
+            else:
+                raw_list.extend(re.split(r"[,;/]+", styles_input))
+        except Exception:
+            raw_list.extend(re.split(r"[,;/]+", styles_input))
+
+    if fallback_genre and isinstance(fallback_genre, str):
+        raw_list.extend(re.split(r"[,;/]+", fallback_genre))
+    if fallback_sub_genre and isinstance(fallback_sub_genre, str):
+        raw_list.extend(re.split(r"[,;/]+", fallback_sub_genre))
+
+    seen = set()
+    cleaned: List[str] = []
+    parent_lower = str(parent_genre).strip().lower() if parent_genre else ""
+
+    for item in raw_list:
+        if not item:
+            continue
+        s = str(item).strip()
+        if not s:
+            continue
+        low = s.lower()
+        if low in seen:
+            continue
+        seen.add(low)
+        cleaned.append(s)
+
+    filtered = (
+        [s for s in cleaned if s.lower() != parent_lower]
+        if len(cleaned) > 1 and parent_lower
+        else cleaned
+    )
+    final_list = (filtered if filtered else cleaned)[:4]
+    return final_list
+
+def normalize_moods(mood_input: Optional[object] = None) -> List[str]:
+    import json
+    raw_list: List[str] = []
+    if isinstance(mood_input, list):
+        raw_list.extend(str(x) for x in mood_input if x)
+    elif isinstance(mood_input, str) and mood_input.strip():
+        try:
+            parsed = json.loads(mood_input)
+            if isinstance(parsed, list):
+                raw_list.extend(str(x) for x in parsed if x)
+            else:
+                raw_list.extend(re.split(r"[,;]+", mood_input))
+        except Exception:
+            raw_list.extend(re.split(r"[,;]+", mood_input))
+
+    seen = set()
+    result: List[str] = []
+    for item in raw_list:
+        if not item:
+            continue
+        s = str(item).strip()
+        if not s:
+            continue
+        low = s.lower()
+        mapped = MOOD_SYNONYMS.get(low)
+        if not mapped:
+            for std in STANDARD_MOODS:
+                if std.lower() == low:
+                    mapped = std
+                    break
+        if not mapped:
+            mapped = s
+        mapped_low = mapped.lower()
+        if mapped_low not in seen:
+            seen.add(mapped_low)
+            result.append(mapped)
+        if len(result) >= 2:
+            break
+    return result
+
 def resolve_genre_hierarchy(
     parent_genre: Optional[str],
     genre: Optional[str],
-    sub_genre: Optional[str]
+    sub_genre: Optional[str],
+    styles_input: Optional[object] = None
 ) -> Tuple[Optional[str], Optional[str], Optional[str]]:
     """
     Resolves genre hierarchy.
@@ -388,6 +543,12 @@ def resolve_genre_hierarchy(
     clean_genre = str(genre).strip() if genre else None
     clean_sub = str(sub_genre).strip() if sub_genre else None
 
+    styles = normalize_styles(styles_input, clean_genre, clean_sub, clean_parent)
+    if not clean_genre and styles:
+        clean_genre = styles[0]
+    if not clean_sub and len(styles) > 1:
+        clean_sub = ", ".join(styles[1:])
+
     final_parent = clean_parent
 
     # 1. If parent_genre was provided (e.g. by Gemini AI), respect Gemini's decision!
@@ -397,54 +558,92 @@ def resolve_genre_hierarchy(
         final_parent = canonical if canonical else clean_parent
     else:
         # 2. LAST RESORT FALLBACK: Only if parent_genre is completely empty,
-        # fallback to inferring from genre or sub_genre.
-        if clean_genre:
-            final_parent = infer_parent_from_genre(clean_genre)
-        if not final_parent and clean_sub:
-            final_parent = infer_parent_from_genre(clean_sub)
+        # fallback to inferring from styles, genre, or sub_genre.
+        for candidate in [*styles, clean_genre, clean_sub]:
+            if candidate:
+                final_parent = infer_parent_from_genre(candidate)
+                if final_parent:
+                    break
 
     # 3. Clean up genre / sub_genre
     if not clean_genre and clean_sub:
-        clean_genre = clean_sub
-        clean_sub = None
+        parts = [p.strip() for p in clean_sub.split(",") if p.strip()]
+        clean_genre = parts[0] if parts else clean_sub
+        clean_sub = ", ".join(parts[1:]) if len(parts) > 1 else None
 
     if clean_genre and clean_sub and clean_genre.lower() == clean_sub.lower():
         clean_sub = None
 
     return final_parent, clean_genre, clean_sub
 
+def resolve_full_taxonomy(
+    parent_genre: Optional[str] = None,
+    genre: Optional[str] = None,
+    sub_genre: Optional[str] = None,
+    styles: Optional[object] = None,
+    mood: Optional[object] = None
+) -> Dict[str, object]:
+    final_parent, clean_genre, clean_sub = resolve_genre_hierarchy(parent_genre, genre, sub_genre, styles)
+    final_styles = normalize_styles(styles, clean_genre, clean_sub, final_parent)
+    final_mood = normalize_moods(mood)
+    derived_genre = final_styles[0] if final_styles else clean_genre
+    derived_sub = (
+        ", ".join(final_styles[1:])
+        if len(final_styles) > 1
+        else (clean_sub if clean_sub and (not derived_genre or clean_sub.lower() != derived_genre.lower()) else None)
+    )
+    return {
+        "parent_genre": final_parent,
+        "genre": derived_genre,
+        "sub_genre": derived_sub,
+        "styles": final_styles,
+        "mood": final_mood,
+    }
+
 def format_track_tags(
     parent_genre: Optional[str],
     genre: Optional[str],
     sub_genre: Optional[str],
     decade: Optional[str],
-    extra_tags: Optional[List[str]] = None
+    extra_tags: Optional[List[str]] = None,
+    styles: Optional[List[str]] = None,
+    mood: Optional[List[str]] = None
 ) -> List[str]:
     """
     Builds a clean ordered list of tags with parent_genre GUARANTEED as foremost.
-    Hierarchy: [decade, parent_genre, genre, sub_genre, ...extra_tags]
+    Hierarchy: [decade, parent_genre, ...styles/genre/sub_genre, ...mood, ...extra_tags]
     """
-    tags = []
-    if decade and str(decade).strip():
-        tags.append(str(decade).strip())
-    if parent_genre and str(parent_genre).strip():
-        p = str(parent_genre).strip()
-        if p not in tags:
-            tags.append(p)
-    if genre and str(genre).strip():
-        g = str(genre).strip()
-        if g not in tags:
-            tags.append(g)
-    if sub_genre and str(sub_genre).strip():
-        s = str(sub_genre).strip()
-        if s not in tags:
-            tags.append(s)
+    tags: List[str] = []
+    seen_lower = set()
 
+    def add_tag(val: Optional[str]):
+        if not val or not isinstance(val, str):
+            return
+        cleaned = val.strip()
+        if not cleaned:
+            return
+        low = cleaned.lower()
+        if low not in seen_lower:
+            seen_lower.add(low)
+            tags.append(cleaned)
+
+    if decade:
+        add_tag(str(decade))
+    if parent_genre:
+        add_tag(str(parent_genre))
+    if genre:
+        add_tag(str(genre))
+    if styles and isinstance(styles, list):
+        for s in styles:
+            add_tag(str(s))
+    if sub_genre:
+        for s in str(sub_genre).split(","):
+            add_tag(s)
+    if mood and isinstance(mood, list):
+        for m in mood:
+            add_tag(str(m))
     if extra_tags:
         for t in extra_tags:
-            if t and isinstance(t, str):
-                cleaned = t.strip()
-                if cleaned and cleaned not in tags:
-                    tags.append(cleaned)
+            add_tag(t)
 
     return tags

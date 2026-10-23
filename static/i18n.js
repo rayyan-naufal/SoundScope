@@ -337,7 +337,25 @@ const I18N = {
     toast_confirm_delete_playlist: "Hapus playlist ini?",
     toast_clear_library_failed: "Gagal mengosongkan library: {err}",
     toast_create_playlist_failed: "Gagal membuat playlist: {err}",
-    toast_add_track_failed: "Gagal menambahkan lagu: {err}"
+    toast_add_track_failed: "Gagal menambahkan lagu: {err}",
+    sleep_timer_tip: "Sleep Timer (Otomatis Jeda)",
+    sleep_timer_title: "Sleep Timer",
+    sleep_timer_off: "Mati (Off)",
+    sleep_timer_end_of_track: "Akhir Lagu Ini",
+    sleep_timer_15m: "15 Menit",
+    sleep_timer_30m: "30 Menit",
+    sleep_timer_45m: "45 Menit",
+    sleep_timer_60m: "60 Menit",
+    sleep_timer_set_toast: "Sleep Timer diatur: {time}",
+    sleep_timer_off_toast: "Sleep Timer dinonaktifkan",
+    sleep_timer_expired_toast: "Sleep timer selesai. Pemutaran dihentikan.",
+    sync_title: "Sinkronisasi Android & Metadata",
+    sync_export_meta: "Ekspor Metadata (soundscope_metadata.json)",
+    sync_export_likes: "Ekspor Lagu Disukai (JSON)",
+    sync_import_likes: "Impor Lagu Disukai dari JSON",
+    sync_exported_meta_toast: "Metadata berhasil diekspor!",
+    sync_exported_likes_toast: "Daftar disukai ({n} lagu) berhasil diekspor!",
+    sync_imported_likes_toast: "Berhasil mengimpor {n} lagu disukai!"
   },
   en: {
     // Brand & Top Bar
@@ -674,7 +692,25 @@ const I18N = {
     toast_confirm_delete_playlist: "Delete this playlist?",
     toast_clear_library_failed: "Failed to clear library: {err}",
     toast_create_playlist_failed: "Failed to create playlist: {err}",
-    toast_add_track_failed: "Failed to add track: {err}"
+    toast_add_track_failed: "Failed to add track: {err}",
+    sleep_timer_tip: "Sleep Timer (Auto Pause)",
+    sleep_timer_title: "Sleep Timer",
+    sleep_timer_off: "Off",
+    sleep_timer_end_of_track: "End of This Track",
+    sleep_timer_15m: "15 Minutes",
+    sleep_timer_30m: "30 Minutes",
+    sleep_timer_45m: "45 Minutes",
+    sleep_timer_60m: "60 Minutes",
+    sleep_timer_set_toast: "Sleep Timer set to {time}",
+    sleep_timer_off_toast: "Sleep Timer turned off",
+    sleep_timer_expired_toast: "Sleep timer finished. Playback paused.",
+    sync_title: "Android Companion & Metadata Sync",
+    sync_export_meta: "Export Metadata (soundscope_metadata.json)",
+    sync_export_likes: "Export Liked Songs (JSON)",
+    sync_import_likes: "Import Liked Songs from JSON",
+    sync_exported_meta_toast: "Metadata exported successfully!",
+    sync_exported_likes_toast: "Liked tracks ({n} songs) exported successfully!",
+    sync_imported_likes_toast: "Successfully imported {n} liked tracks!"
   }
 };
 

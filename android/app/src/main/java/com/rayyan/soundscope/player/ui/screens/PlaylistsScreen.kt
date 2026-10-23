@@ -15,17 +15,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.ui.graphics.Brush
+import com.rayyan.soundscope.player.ui.viewmodel.SmartMix
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -74,13 +79,20 @@ fun PlaylistsScreen(
     val playlists by playlistViewModel.playlists.collectAsState()
     val selectedPlaylistId by playlistViewModel.selectedPlaylistId.collectAsState()
     val currentTracks by playlistViewModel.currentPlaylistTracks.collectAsState()
+    val smartMixes by libraryViewModel.smartMixes.collectAsState()
+    val selectedSmartMix by libraryViewModel.selectedSmartMix.collectAsState()
     val playerState by playerViewModel.playerState.collectAsState()
 
     var showCreateDialog by remember { mutableStateOf(false) }
+    var activeCategory by remember { mutableStateOf("all") } // "all", "style", "mood", "decade", "custom"
 
-    // Intercept back button when inspecting a specific playlist
-    BackHandler(enabled = selectedPlaylistId != null) {
-        playlistViewModel.selectPlaylist(null)
+    // Intercept back button when inspecting a specific playlist or smart mix
+    BackHandler(enabled = selectedPlaylistId != null || selectedSmartMix != null) {
+        if (selectedSmartMix != null) {
+            libraryViewModel.selectSmartMix(null)
+        } else {
+            playlistViewModel.selectPlaylist(null)
+        }
     }
 
     // Dialog for creating a new playlist
@@ -94,7 +106,34 @@ fun PlaylistsScreen(
         )
     }
 
-    if (selectedPlaylistId != null) {
+    if (selectedSmartMix != null) {
+        val mix = selectedSmartMix!!
+        PlaylistDetailView(
+            playlist = PlaylistEntity(
+                id = -1L,
+                name = mix.name,
+                description = "${mix.badge} • ${mix.subtitle}"
+            ),
+            tracks = mix.tracks,
+            playerState = playerState,
+            onBack = { libraryViewModel.selectSmartMix(null) },
+            onPlayAll = {
+                if (mix.tracks.isNotEmpty()) {
+                    playerViewModel.playQueue(mix.tracks, 0)
+                }
+            },
+            onShuffleAll = {
+                if (mix.tracks.isNotEmpty()) {
+                    playerViewModel.playQueue(mix.tracks.shuffled(), 0)
+                }
+            },
+            onTrackClick = { index -> playerViewModel.playQueue(mix.tracks, index) },
+            onLikeToggle = { track, isLiked -> libraryViewModel.toggleLike(track, isLiked) },
+            onPlayNext = { track -> playerViewModel.playNext(track) },
+            onAddToQueue = { track -> playerViewModel.addToQueue(track) },
+            modifier = modifier
+        )
+    } else if (selectedPlaylistId != null) {
         // --- Playlist Detail View ---
         val selectedPlaylist = playlists.find { it.id == selectedPlaylistId }
         PlaylistDetailView(
@@ -119,7 +158,16 @@ fun PlaylistsScreen(
             modifier = modifier
         )
     } else {
-        // --- Playlists List View ---
+        // --- Smart Mixes & Playlists Catalog View ---
+        val filteredSmartMixes = when (activeCategory) {
+            "all" -> smartMixes
+            "style" -> smartMixes.filter { it.category == "style" }
+            "mood" -> smartMixes.filter { it.category == "mood" }
+            "decade" -> smartMixes.filter { it.category == "decade" }
+            else -> emptyList()
+        }
+        val showCustomPlaylists = activeCategory == "all" || activeCategory == "custom"
+
         Column(
             modifier = modifier
                 .fillMaxSize()
@@ -132,12 +180,19 @@ fun PlaylistsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Playlists",
-                    color = TextPrimary,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Column {
+                    Text(
+                        text = "Mixes & Playlists",
+                        color = TextPrimary,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${smartMixes.size} Smart Mixes • ${playlists.size} Custom",
+                        color = TextSecondary,
+                        fontSize = 11.sp
+                    )
+                }
 
                 IconButton(
                     onClick = { showCreateDialog = true },
@@ -160,7 +215,48 @@ fun PlaylistsScreen(
                 }
             }
 
-            if (playlists.isEmpty()) {
+            // Filter Pills Row
+            val filterTabs = listOf(
+                Pair("all", "Semua"),
+                Pair("style", "Genre & Style"),
+                Pair("mood", "Mood & Vibe"),
+                Pair("decade", "Dekade / Era"),
+                Pair("custom", "Playlist Pribadi")
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                for ((key, label) in filterTabs) {
+                    val isSelected = activeCategory == key
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (isSelected) SoundScopePrimary else SoundScopeSurfaceElevated)
+                            .border(
+                                1.dp,
+                                if (isSelected) SoundScopePrimary else SoundScopeBorder,
+                                RoundedCornerShape(20.dp)
+                            )
+                            .clickable { activeCategory = key }
+                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (isSelected) Color(0xFF101114) else TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            if (filteredSmartMixes.isEmpty() && (!showCustomPlaylists || playlists.isEmpty())) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -176,14 +272,14 @@ fun PlaylistsScreen(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "No custom playlists yet",
+                            text = "No mixes or playlists in this category",
                             color = TextPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Tap '+' to create your first offline playlist.",
+                            text = "Import metadata or tap '+' to create an offline playlist.",
                             color = TextSecondary,
                             fontSize = 12.sp
                         )
@@ -195,15 +291,114 @@ fun PlaylistsScreen(
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(playlists, key = { it.id }) { playlist ->
-                        PlaylistRowItem(
-                            playlist = playlist,
-                            onClick = { playlistViewModel.selectPlaylist(playlist.id) },
-                            onDelete = { playlistViewModel.deletePlaylist(playlist.id) }
-                        )
+                    if (filteredSmartMixes.isNotEmpty()) {
+                        items(filteredSmartMixes, key = { it.id }) { mix ->
+                            SmartMixRowItem(
+                                mix = mix,
+                                onClick = { libraryViewModel.selectSmartMix(mix) },
+                                onQuickPlay = {
+                                    if (mix.tracks.isNotEmpty()) {
+                                        playerViewModel.playQueue(mix.tracks, 0)
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    if (showCustomPlaylists && playlists.isNotEmpty()) {
+                        items(playlists, key = { "custom_${it.id}" }) { playlist ->
+                            PlaylistRowItem(
+                                playlist = playlist,
+                                onClick = { playlistViewModel.selectPlaylist(playlist.id) },
+                                onDelete = { playlistViewModel.deletePlaylist(playlist.id) }
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun SmartMixRowItem(
+    mix: SmartMix,
+    onClick: () -> Unit,
+    onQuickPlay: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(SoundScopeSurfaceElevated)
+            .border(1.dp, SoundScopeBorder, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(Color(mix.color1), Color(mix.color2))
+                    )
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.AutoAwesome,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = mix.name,
+                    color = TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Text(
+                    text = mix.badge,
+                    color = SoundScopePrimary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(SoundScopePrimary.copy(alpha = 0.14f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "${mix.tracks.size} lagu • ${mix.subtitle}",
+                color = TextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        IconButton(onClick = onQuickPlay) {
+            Icon(
+                imageVector = Icons.Default.PlayArrow,
+                contentDescription = "Play Mix",
+                tint = SoundScopePrimary,
+                modifier = Modifier.size(24.dp)
+            )
         }
     }
 }

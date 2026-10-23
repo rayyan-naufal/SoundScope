@@ -65,6 +65,7 @@ data/*.sqlite
 data/*.sqlite3
 data/settings.json
 tagger.db
+soundscope_metadata.json
 
 # Scratch and Temporary directories
 scratch/

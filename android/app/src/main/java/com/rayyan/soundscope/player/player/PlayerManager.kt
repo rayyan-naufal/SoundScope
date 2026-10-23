@@ -35,7 +35,9 @@ data class PlayerState(
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val queue: List<TrackEntity> = emptyList(),
     val currentIndex: Int = -1,
-    val isLoading: Boolean = false
+    val isLoading: Boolean = false,
+    val sleepTimerMinutes: Int? = null,
+    val sleepTimerRemainingSeconds: Long? = null
 )
 
 @OptIn(UnstableApi::class)
@@ -89,6 +91,13 @@ class PlayerManager(private val context: Context) {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 val isLoading = playbackState == Player.STATE_BUFFERING
                 val duration = player.duration.coerceAtLeast(0L)
+
+                if (playbackState == Player.STATE_ENDED && _playerState.value.sleepTimerMinutes == -1) {
+                    player.pause()
+                    player.volume = 1.0f
+                    _playerState.update { it.copy(sleepTimerMinutes = null, sleepTimerRemainingSeconds = null) }
+                }
+
                 _playerState.update {
                     it.copy(
                         isLoading = isLoading,
@@ -98,6 +107,12 @@ class PlayerManager(private val context: Context) {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (_playerState.value.sleepTimerMinutes == -1) {
+                    player.pause()
+                    player.volume = 1.0f
+                    _playerState.update { it.copy(sleepTimerMinutes = null, sleepTimerRemainingSeconds = null) }
+                }
+
                 val index = player.currentMediaItemIndex
                 val currentTrack = if (index in queueTracks.indices) queueTracks[index] else null
                 val duration = player.duration.coerceAtLeast(0L)
@@ -166,6 +181,16 @@ class PlayerManager(private val context: Context) {
                         durationMs = if (dur > 0) dur else it.durationMs
                     )
                 }
+
+                // Smooth 5-second fade-out before end of current track
+                if (_playerState.value.sleepTimerMinutes == -1 && dur > 0) {
+                    val remainingMs = dur - pos
+                    if (remainingMs in 1..5000) {
+                        val fadeFactor = remainingMs / 5000.0f
+                        controller?.volume = fadeFactor.coerceIn(0.0f, 1.0f)
+                    }
+                }
+
                 delay(250)
             }
         }
@@ -303,6 +328,48 @@ class PlayerManager(private val context: Context) {
                 currentPositionMs = 0L,
                 durationMs = 0L
             )
+        }
+    }
+
+    private var sleepTimerJob: Job? = null
+
+    fun setSleepTimer(minutes: Int) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+
+        if (minutes <= 0 && minutes != -1) {
+            controller?.volume = 1.0f
+            _playerState.update { it.copy(sleepTimerMinutes = null, sleepTimerRemainingSeconds = null) }
+            return
+        }
+
+        if (minutes == -1) {
+            _playerState.update { it.copy(sleepTimerMinutes = -1, sleepTimerRemainingSeconds = null) }
+            return
+        }
+
+        val totalSeconds = minutes * 60L
+        _playerState.update { it.copy(sleepTimerMinutes = minutes, sleepTimerRemainingSeconds = totalSeconds) }
+
+        sleepTimerJob = coroutineScope.launch {
+            var remaining = totalSeconds
+            while (remaining > 0 && isActive) {
+                delay(1000L)
+                remaining--
+                _playerState.update { it.copy(sleepTimerRemainingSeconds = remaining) }
+
+                // Smooth 5-second fade-out before timer finishes
+                if (remaining in 1..5) {
+                    val fadeFactor = remaining / 5.0f
+                    controller?.volume = fadeFactor.coerceIn(0.0f, 1.0f)
+                }
+            }
+
+            controller?.volume = 0.0f
+            controller?.pause()
+            delay(500L)
+            controller?.volume = 1.0f
+            _playerState.update { it.copy(sleepTimerMinutes = null, sleepTimerRemainingSeconds = null) }
         }
     }
 

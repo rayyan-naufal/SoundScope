@@ -3,7 +3,7 @@ const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
 const { loadSettings, MODEL_CASCADE } = require('./config');
-const { resolveGenreHierarchy, formatTrackTags } = require('./taxonomy');
+const { resolveGenreHierarchy, resolveFullTaxonomy, formatTrackTags } = require('./taxonomy');
 
 class RateLimitError extends Error {
   constructor(message = "Gemini API rate limit reached. Please wait before retrying.", retryAfter = 15, isDailyLimit = false) {
@@ -35,36 +35,45 @@ function isDailyQuotaError(err) {
 
 function getSystemInstruction(includeTempo = true, focusTempoOnly = false) {
   const tempoInstruction = includeTempo
-    ? "10. tempo: The tempo/pace of the track. MUST be one of: 'Slow', 'Mid-tempo', 'Fast', 'Very Fast'. Optionally include estimated BPM if recognized (e.g. 'Slow (~75 BPM)', 'Mid-tempo (~108 BPM)', 'Fast (~128 BPM)', 'Very Fast (~150+ BPM)').\n"
+    ? "9. tempo: The tempo/pace of the track. MUST be one of: 'Slow', 'Mid-tempo', 'Fast', 'Very Fast'. Optionally include estimated BPM if recognized (e.g. 'Slow (~75 BPM)', 'Mid-tempo (~108 BPM)', 'Fast (~128 BPM)', 'Very Fast (~150+ BPM)').\n"
     : "";
 
   if (focusTempoOnly) {
-    return `You are a music metadata quality assistant. Preserve the existing genre hierarchy exactly as provided and do NOT reclassify parent_genre, genre, or sub_genre.
+    return `You are a music metadata quality assistant. Preserve the existing genre hierarchy, styles, and mood exactly as provided and do NOT reclassify them.
 
-Your task is only to determine the track tempo/pace for a song that already has a valid genre hierarchy.
+Your task is only to determine the track tempo/pace for a song that already has valid 3D music metadata.
 
 Rules:
-1. Keep parent_genre, genre, and sub_genre unchanged from the provided values.
+1. Keep parent_genre, styles, mood, genre, and sub_genre unchanged from the provided values.
 2. Only update the tempo field.
 3. If tempo is uncertain, choose the closest valid value: Slow, Mid-tempo, Fast, or Very Fast.
 4. notes should be brief and mention that the hierarchy was preserved while tempo was refreshed.
 ${tempoInstruction}`;
   }
 
-  return `You are an expert musicologist and audio archivist. Your job is to classify music tracks into an accurate, structured genre hierarchy and identify their original release year and decade.
+  return `You are an expert musicologist, Spotify playlist curator, and audio archivist. Your job is to classify music tracks using the "3-Dimensional Music Matrix" (Styles + Mood + Context/Era) so they can power an intelligent offline Spotify-style recommendation and smart mix engine.
 
 CRITICAL PRIORITY RULES:
 1. parent_genre (ABSOLUTE HIGHEST PRIORITY): Broad macro-category. MUST be non-null and strictly chosen from one of these 14 categories:
    ["EDM", "Pop", "Rock", "Metal", "Hip Hop", "R&B", "Electronic", "Latin", "Country", "Jazz", "Classical", "Folk", "Reggae", "Blues"].
    Never leave parent_genre empty or null under any circumstance.
-2. genre (SECONDARY PRIORITY): The recognized core genre within that parent category (e.g. "Techno", "House", "Nu Metal", "Heavy Metal", "Dance-Pop", "Trap", "Indie Rock", "Synth-Pop", "Boom Bap", "Neo-Soul", "Afrobeats").
-3. sub_genre (TERTIARY / LOWEST PRIORITY): A DISTINCT micro-genre, style, scene, or movement that is MORE SPECIFIC than genre. It MUST NOT be the same as genre. Examples of valid (genre -> sub_genre) pairs: (Eurodance -> Euro-Pop), (Eurodance -> Euro House), (Trip Hop -> Bristol Sound), (Trip Hop -> Dark Trip Hop), (Groove Metal -> Southern Groove Metal), (Pop-Rock -> Power Pop), (Pop-Rock -> Arena Pop Rock), (New Jack Swing -> New Jill Swing), (Rap Metal -> Funk Metal), (Boom Bap -> East Coast Boom Bap), (House -> Deep House), (Techno -> Acid Techno). If you truly cannot identify a sub_genre more specific than genre, return null — NEVER duplicate the genre value.
-4. release_year: Integer representing the official first release year of the song/single/album (e.g. 2021).
+2. styles (MULTI-SUBGENRE DNA — 1 TO 4 ITEMS): An array of 1 to 4 specific musical styles/subgenres ordered by dominance:
+   - Minimum 1 item for purist tracks (e.g. ["Hard Rock"] or ["Baroque"]).
+   - Typically 2 to 3 items for most modern/hybrid tracks (e.g. ["Synth-Pop", "Electropop", "Dream Pop"] or ["Alternative Rock", "Nu Metal", "Rap Rock"]).
+   - Hard maximum of 4 items only for heavily crossover tracks.
+   - Do NOT repeat parent_genre inside styles if more specific subgenres exist.
+3. mood (EMOTIONAL VIBE — 1 TO 2 ITEMS): An array of 1 to 2 emotional descriptors strictly chosen from this standardized vocabulary:
+   ["Chill", "Energetic", "Melancholic", "Dark", "Dreamy", "Uplifting", "Romantic", "Focus/Atmospheric", "Aggressive", "Party/Groovy"].
+4. release_year: Integer representing the official first release year of the song/single/album (e.g. 2000).
 5. decade: Formatted string representing the decade (e.g. "2000s", "2010s", "2020s", "1990s", "1980s", "1970s").
-6. tags: A list of 5-8 concise tags for searching, strictly starting with: [decade, parent_genre, genre, sub_genre, and 1-3 mood/style tags].
+6. tags (RICH DISCOVERY INDEX — 8 TO 15+ ITEMS): A rich array of 8 to 15+ lowercase/concise search & discovery tags covering:
+   - The track's styles, subgenres, mood, and decade
+   - Listening activities & contexts (e.g. "workout", "gym", "late-night-drive", "study", "focus", "party", "road-trip", "gaming", "rainy-day")
+   - Musical textures, production & instruments (e.g. "heavy-bass", "synth-heavy", "distorted-guitar", "piano-riff", "acoustic", "female-vocals", "male-vocals", "808-drums", "anthemic-chorus")
+   - Cultural/aesthetic vibes (e.g. "y2k", "nostalgic", "retro", "cyberpunk", "underground", "summer-vibes")
 7. title: Cleaned canonical track title (without rip artifacts like 'Official Audio' or 'MP3').
 8. artist: Cleaned canonical primary artist name.
-9. notes: A concise 1-sentence explanation of why this classification was chosen.
+9. notes: A concise 1-sentence explanation of why this classification and mood were chosen.
 ${tempoInstruction}`;
 }
 
@@ -72,29 +81,41 @@ function shouldFocusTempoOnly(trackInfo) {
   if (!trackInfo) return false;
   const settings = loadSettings();
   if (!settings.analyze_tempo) return false;
-  const hierarchyPresent = ["parent_genre", "genre", "sub_genre"].some(f => (trackInfo[f] || "").trim().length > 0);
+  const hasParent = Boolean((trackInfo.parent_genre || "").trim());
+  const hasStyles = Array.isArray(trackInfo.styles) && trackInfo.styles.length > 0;
+  const hasMood = Array.isArray(trackInfo.mood) && trackInfo.mood.length > 0;
   const tempoMissing = !(trackInfo.tempo || "").trim();
-  return hierarchyPresent && tempoMissing;
+  return hasParent && hasStyles && hasMood && tempoMissing;
 }
 
 function finalizeTempoOnlyResult(trackInfo, data) {
   const existingParent = trackInfo.parent_genre || data.parent_genre;
   const existingGenre = trackInfo.genre || data.genre;
   const existingSub = trackInfo.sub_genre || data.sub_genre;
+  const existingStyles = trackInfo.styles || data.styles;
+  const existingMood = trackInfo.mood || data.mood;
   const existingDecade = trackInfo.decade || data.decade;
   const finalTags = data.tags || trackInfo.tags || [];
-  const [p, g, s] = resolveGenreHierarchy(existingParent, existingGenre, existingSub);
+  const resolved = resolveFullTaxonomy({
+    parent_genre: existingParent,
+    genre: existingGenre,
+    sub_genre: existingSub,
+    styles: existingStyles,
+    mood: existingMood
+  });
 
   const merged = {
     title: data.title || trackInfo.title,
     artist: data.artist || trackInfo.artist,
     release_year: data.release_year !== undefined ? data.release_year : trackInfo.release_year,
     decade: existingDecade,
-    parent_genre: p,
-    genre: g,
-    sub_genre: s,
+    parent_genre: resolved.parent_genre,
+    genre: resolved.genre,
+    sub_genre: resolved.sub_genre,
+    styles: resolved.styles,
+    mood: resolved.mood,
     tempo: data.tempo || trackInfo.tempo,
-    tags: formatTrackTags(p, g, s, existingDecade, finalTags),
+    tags: formatTrackTags(resolved.parent_genre, resolved.genre, resolved.sub_genre, existingDecade, finalTags, resolved.styles, resolved.mood),
     notes: data.notes || "",
     confidence: data.confidence || "medium"
   };
@@ -199,7 +220,7 @@ Return strictly a JSON object with only the tempo/pace fields needed for this up
   "confidence": "medium"
 }`;
   } else {
-    prompt = `Analyze this track:
+    prompt = `Analyze this track using the 3-Dimensional Music Matrix:
 - Filename: "${filename}"
 - Artist: "${artist}"
 - Title: "${title}"
@@ -207,17 +228,17 @@ Return strictly a JSON object with only the tempo/pace fields needed for this up
 - Existing Genre hint: "${existingGenre}"
 - Existing Year hint: "${existingYear}"
 
-Return strictly a JSON object conforming to this schema (parent_genre is strictly mandatory):
+Return strictly a JSON object conforming to this schema (parent_genre is strictly mandatory, styles has 1-4 items, mood has 1-2 items, tags has 8-15+ rich items):
 {
-  "title": "Clean track title",
-  "artist": "Clean artist name",
-  "release_year": 2021,
-  "decade": "2020s",
-  "parent_genre": "EDM",
-  "genre": "Techno",
-  "sub_genre": "Acid Techno"${tempoFieldSchema},
-  "tags": ["2020s", "EDM", "Techno", "Acid Techno", "Peak Time"],
-  "notes": "Released in 2021 by Maddix; combines acid basslines with peak-time techno.",
+  "title": "In the End",
+  "artist": "Linkin Park",
+  "release_year": 2000,
+  "decade": "2000s",
+  "parent_genre": "Rock",
+  "styles": ["Alternative Rock", "Nu Metal", "Rap Rock"],
+  "mood": ["Aggressive", "Melancholic"]${tempoFieldSchema},
+  "tags": ["2000s", "Rock", "Alternative Rock", "Nu Metal", "Rap Rock", "Aggressive", "Melancholic", "workout", "gym hype", "angst", "nostalgic", "y2k", "piano riff", "distorted guitar", "rap verses"],
+  "notes": "Iconic 2000 nu metal crossover blending melancholic piano hooks, rap verses, and heavy alternative rock choruses.",
   "confidence": "high"
 }`;
   }
@@ -261,13 +282,29 @@ Return strictly a JSON object conforming to this schema (parent_genre is strictl
         return merged;
       }
 
-      const [p, g, s] = resolveGenreHierarchy(data.parent_genre, data.genre, data.sub_genre);
-      data.parent_genre = p;
-      data.genre = g;
-      data.sub_genre = s;
-      data.tags = formatTrackTags(p, g, s, data.decade, data.tags);
+      const resolved = resolveFullTaxonomy({
+        parent_genre: data.parent_genre,
+        genre: data.genre,
+        sub_genre: data.sub_genre,
+        styles: data.styles,
+        mood: data.mood
+      });
+      data.parent_genre = resolved.parent_genre;
+      data.genre = resolved.genre;
+      data.sub_genre = resolved.sub_genre;
+      data.styles = resolved.styles;
+      data.mood = resolved.mood;
+      data.tags = formatTrackTags(
+        resolved.parent_genre,
+        resolved.genre,
+        resolved.sub_genre,
+        data.decade,
+        data.tags,
+        resolved.styles,
+        resolved.mood
+      );
 
-      console.log(`[${trackInfo.file_name || ""}] Successfully analyzed using ${modelName} (${p} -> ${g})!`);
+      console.log(`[${trackInfo.file_name || ""}] Successfully analyzed using ${modelName} (${resolved.parent_genre} -> [${resolved.styles.join(", ")}])!`);
       return data;
     } catch (err) {
       lastError = err;

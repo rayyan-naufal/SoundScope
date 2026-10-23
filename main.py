@@ -3,25 +3,40 @@ import sys
 from pathlib import Path
 from typing import List, Optional, Dict, Any
 from fastapi import FastAPI, HTTPException, Request, Response, BackgroundTasks
-from fastapi.res vponses import JSONResponse
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from config import load_settings, save_settings, BASE_DIR
+from config import load_settings, save_settings, BASE_DIR, DATA_DIR
 from services.database import (
     init_db, upsert_scanned_track, get_track, update_track_ai_tags,
     mark_track_saved, query_tracks, get_taxonomies, get_stats, clear_all_tracks,
     backfill_missing_parent_genres, toggle_track_like,
     create_playlist, get_playlists, get_playlist, update_playlist,
     delete_playlist, add_tracks_to_playlist, remove_track_from_playlist,
-    export_playlist_m3u
+    export_playlist_m3u, export_all_metadata, get_smart_mixes, get_song_radio
 )
 from services.tag_reader import scan_directory, extract_cover_bytes
 from services.tag_writer import write_tags_to_file
 from services.ai_analyzer import analyze_track_metadata, analyze_track_audio, RateLimitError
-from services.taxonomy import resolve_genre_hierarchy
+from services.taxonomy import resolve_genre_hierarchy, resolve_full_taxonomy
 from services.audio_streamer import range_requests_response
+import json
+
+
+def auto_sync_metadata_json():
+    try:
+        settings = load_settings()
+        folder = settings.get("default_music_dir") or None
+        metadata = export_all_metadata(folder)
+        data_json_path = DATA_DIR / "soundscope_metadata.json"
+        data_json_path.write_text(json.dumps(metadata, indent=2, ensure_ascii=False), encoding="utf-8")
+        if folder and Path(folder).exists():
+            folder_json_path = Path(folder) / "soundscope_metadata.json"
+            folder_json_path.write_text(json.dumps(metadata, indent=2, ensure_ascii=False), encoding="utf-8")
+    except Exception as e:
+        print(f"[SoundScope] Auto-sync metadata JSON warning: {e}")
 
 app = FastAPI(title="SoundScope", description="Local AI-powered hierarchical music tagger & explorer")
 
@@ -80,12 +95,15 @@ class TagUpdate(BaseModel):
     parent_genre: Optional[str] = None
     genre: Optional[str] = None
     sub_genre: Optional[str] = None
+    styles: Optional[List[str]] = None
+    mood: Optional[List[str]] = None
     tempo: Optional[str] = None
     tags: Optional[List[str]] = None
     ai_notes: Optional[str] = None
 
 class BatchActionRequest(BaseModel):
     track_ids: List[int]
+    write_to_file: Optional[bool] = False
 
 class PlaylistCreate(BaseModel):
     name: str
@@ -211,6 +229,8 @@ def list_tracks(
     parent_genre: Optional[str] = None,
     genre: Optional[str] = None,
     sub_genre: Optional[str] = None,
+    style: Optional[str] = None,
+    mood: Optional[str] = None,
     tempo: Optional[str] = None,
     is_liked: Optional[str] = None,
     status: Optional[str] = None,
@@ -223,12 +243,42 @@ def list_tracks(
         parent_genre=parent_genre,
         genre=genre,
         sub_genre=sub_genre,
+        style=style,
+        mood=mood,
         tempo=tempo,
         is_liked=is_liked,
         status=status,
         sort_by=sort_by,
         sort_order=sort_order
     )
+
+@app.get("/api/smart-mixes")
+def smart_mixes_endpoint():
+    return get_smart_mixes()
+
+@app.get("/api/radio/{track_id}")
+def song_radio_endpoint(track_id: int, limit: int = 30):
+    radio = get_song_radio(track_id, limit)
+    if not radio:
+        raise HTTPException(status_code=404, detail="Seed track not found")
+    return radio
+
+@app.get("/api/export-metadata")
+def export_metadata_endpoint(folder: Optional[str] = None, save_to_disk: Optional[str] = None, download: Optional[str] = None):
+    settings = load_settings()
+    target_folder = folder or settings.get("default_music_dir") or None
+    metadata = export_all_metadata(target_folder)
+    if save_to_disk == "true" and target_folder and Path(target_folder).exists():
+        (Path(target_folder) / "soundscope_metadata.json").write_text(
+            json.dumps(metadata, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+    if download == "true":
+        return Response(
+            content=json.dumps(metadata, indent=2, ensure_ascii=False),
+            media_type="application/json",
+            headers={"Content-Disposition": 'attachment; filename="soundscope_metadata.json"'}
+        )
+    return metadata
 
 @app.post("/api/track/{track_id}/like")
 def toggle_like_endpoint(track_id: int, req: Optional[LikeRequest] = None):
@@ -266,6 +316,7 @@ def update_single_track(track_id: int, data: TagUpdate):
         update_data["decade"] = f"{(yr // 10) * 10}s"
         
     update_track_ai_tags(track_id, update_data, status="analyzed")
+    auto_sync_metadata_json()
     return {"status": "ok", "track": get_track(track_id)}
 
 @app.post("/api/backfill-parents")
@@ -288,6 +339,7 @@ def analyze_single_track(track_id: int):
     try:
         ai_res = analyze_track_metadata(t)
         update_track_ai_tags(track_id, ai_res, status="analyzed")
+        auto_sync_metadata_json()
         return {"status": "success", "ai_data": ai_res, "track": get_track(track_id)}
     except RateLimitError as rle:
         return JSONResponse(
@@ -311,6 +363,7 @@ def analyze_single_track_sound(track_id: int):
     try:
         ai_res = analyze_track_audio(t)
         update_track_ai_tags(track_id, ai_res, status="analyzed")
+        auto_sync_metadata_json()
         return {"status": "success", "ai_data": ai_res, "track": get_track(track_id)}
     except RateLimitError as rle:
         return JSONResponse(
@@ -341,6 +394,7 @@ def batch_analyze_tracks(req: BatchActionRequest):
         except Exception as e:
             errors.append({"id": tid, "title": t["title"], "error": str(e)})
             
+    auto_sync_metadata_json()
     return {
         "status": "completed",
         "processed": len(results),
@@ -351,18 +405,20 @@ def batch_analyze_tracks(req: BatchActionRequest):
     }
 
 @app.post("/api/apply-tags/{track_id}")
-def apply_tags_to_file(track_id: int):
+def apply_tags_to_file(track_id: int, write_to_file: bool = False):
     t = get_track(track_id)
     if not t:
         raise HTTPException(status_code=404, detail="Track not found")
         
     try:
-        write_tags_to_file(t["file_path"], t)
+        if write_to_file:
+            write_tags_to_file(t["file_path"], t)
+            invalidate_cover_cache(track_id)
         mark_track_saved(track_id)
-        invalidate_cover_cache(track_id)
-        return {"status": "success", "message": f"Tags saved to {t['file_name']}", "track": get_track(track_id)}
+        auto_sync_metadata_json()
+        return {"status": "success", "message": f"Metadata saved to catalog ({t['file_name']})", "track": get_track(track_id)}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed writing tags: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed saving metadata: {e}")
 
 @app.post("/api/batch-apply-tags")
 def batch_apply_tags(req: BatchActionRequest):
@@ -374,18 +430,28 @@ def batch_apply_tags(req: BatchActionRequest):
         if not t:
             continue
         try:
-            # Ensure parent genre hierarchy is resolved before saving
-            p, g, s = resolve_genre_hierarchy(t.get("parent_genre"), t.get("genre"), t.get("sub_genre"))
-            if p and p != t.get("parent_genre"):
-                update_track_ai_tags(tid, {"parent_genre": p, "genre": g, "sub_genre": s}, status=t.get("status", "saved"))
+            resolved = resolve_full_taxonomy({
+                "parent_genre": t.get("parent_genre"),
+                "genre": t.get("genre"),
+                "sub_genre": t.get("sub_genre"),
+                "styles": t.get("styles"),
+                "mood": t.get("mood"),
+                "decade": t.get("decade"),
+                "tags": t.get("tags"),
+            })
+            if resolved.get("parent_genre") and resolved["parent_genre"] != t.get("parent_genre"):
+                update_track_ai_tags(tid, resolved, status="saved")
                 t = get_track(tid)
                 
-            write_tags_to_file(t["file_path"], t)
+            if req.write_to_file:
+                write_tags_to_file(t["file_path"], t)
+                invalidate_cover_cache(tid)
             mark_track_saved(tid)
-            invalidate_cover_cache(tid)
             success_count += 1
         except Exception as e:
             errors.append({"id": tid, "title": t["title"], "error": str(e)})
+            
+    auto_sync_metadata_json()
             
     return {
         "status": "completed",

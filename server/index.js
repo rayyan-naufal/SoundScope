@@ -7,6 +7,7 @@ const { exec, spawn } = require('child_process');
 
 const {
   BASE_DIR,
+  DATA_DIR,
   loadSettings,
   saveSettings
 } = require('./config');
@@ -30,7 +31,12 @@ const {
   deletePlaylist,
   addTracksToPlaylist,
   removeTrackFromPlaylist,
-  exportPlaylistM3u
+  exportPlaylistM3u,
+  exportAllMetadata,
+  exportLikedTracks,
+  importLikedTracks,
+  getSmartMixes,
+  getSongRadio
 } = require('./database');
 
 const {
@@ -42,8 +48,24 @@ const {
 
 const { writeTagsToFile } = require('./tag_writer');
 const { analyzeTrackMetadata, analyzeTrackAudio, RateLimitError } = require('./ai_analyzer');
-const { resolveGenreHierarchy } = require('./taxonomy');
+const { resolveGenreHierarchy, resolveFullTaxonomy } = require('./taxonomy');
 const { streamAudioFile } = require('./audio_streamer');
+
+async function autoSyncMetadataJson() {
+  try {
+    const settings = loadSettings();
+    const folder = settings.default_music_dir || null;
+    const metadata = await exportAllMetadata(folder);
+    const dataJsonPath = path.join(DATA_DIR, "soundscope_metadata.json");
+    fs.writeFileSync(dataJsonPath, JSON.stringify(metadata, null, 2), "utf-8");
+    if (folder && fs.existsSync(folder)) {
+      const folderJsonPath = path.join(folder, "soundscope_metadata.json");
+      fs.writeFileSync(folderJsonPath, JSON.stringify(metadata, null, 2), "utf-8");
+    }
+  } catch (err) {
+    console.warn("[SoundScope] Auto-sync metadata JSON warning:", err.message);
+  }
+}
 
 const app = express();
 
@@ -219,6 +241,8 @@ app.get('/api/tracks', async (req, res) => {
       parent_genre,
       genre,
       sub_genre,
+      style,
+      mood,
       tempo,
       is_liked,
       status,
@@ -232,6 +256,8 @@ app.get('/api/tracks', async (req, res) => {
       parent_genre,
       genre,
       sub_genre,
+      style,
+      mood,
       tempo,
       is_liked,
       status,
@@ -240,6 +266,31 @@ app.get('/api/tracks', async (req, res) => {
     });
 
     res.json(tracks);
+  } catch (err) {
+    res.status(500).json({ detail: err.message });
+  }
+});
+
+// Smart Mixes (Spotify-style dynamic local mixes)
+app.get('/api/smart-mixes', async (req, res) => {
+  try {
+    const mixes = await getSmartMixes();
+    res.json(mixes);
+  } catch (err) {
+    res.status(500).json({ detail: err.message });
+  }
+});
+
+// Offline Song Radio
+app.get('/api/radio/:track_id', async (req, res) => {
+  try {
+    const trackId = parseInt(req.params.track_id, 10);
+    const limit = parseInt(req.query.limit || "30", 10);
+    const radio = await getSongRadio(trackId, isNaN(limit) ? 30 : limit);
+    if (!radio) {
+      return res.status(404).json({ detail: "Seed track not found" });
+    }
+    res.json(radio);
   } catch (err) {
     res.status(500).json({ detail: err.message });
   }
@@ -283,6 +334,7 @@ app.put('/api/track/:track_id', async (req, res) => {
     }
 
     await updateTrackAiTags(trackId, updateData, "analyzed");
+    await autoSyncMetadataJson();
     const updated = await getTrack(trackId);
     res.json({ status: "ok", track: updated });
   } catch (err) {
@@ -338,6 +390,68 @@ app.post('/api/backfill-parents', async (req, res) => {
   }
 });
 
+// Export metadata JSON
+app.get('/api/export-metadata', async (req, res) => {
+  try {
+    const settings = loadSettings();
+    const folder = req.query.folder || settings.default_music_dir || null;
+    const metadata = await exportAllMetadata(folder);
+
+    if (req.query.save_to_disk === "true" && folder && fs.existsSync(folder)) {
+      const targetPath = path.join(folder, "soundscope_metadata.json");
+      fs.writeFileSync(targetPath, JSON.stringify(metadata, null, 2), "utf-8");
+    }
+
+    if (req.query.download === "true") {
+      res.setHeader('Content-Disposition', 'attachment; filename="soundscope_metadata.json"');
+      res.setHeader('Content-Type', 'application/json');
+    }
+    res.json(metadata);
+  } catch (err) {
+    res.status(500).json({ detail: err.message });
+  }
+});
+
+// Export likes JSON
+app.get('/api/export-likes', async (req, res) => {
+  try {
+    const settings = loadSettings();
+    const folder = req.query.folder || settings.default_music_dir || null;
+    const likesData = await exportLikedTracks(folder);
+
+    if (req.query.download === "true") {
+      res.setHeader('Content-Disposition', 'attachment; filename="soundscope_likes.json"');
+      res.setHeader('Content-Type', 'application/json');
+    }
+    res.json(likesData);
+  } catch (err) {
+    res.status(500).json({ detail: err.message });
+  }
+});
+
+// Import likes JSON (from Android or file)
+app.post('/api/import-likes', async (req, res) => {
+  try {
+    let items = [];
+    if (Array.isArray(req.body)) {
+      items = req.body;
+    } else if (req.body && Array.isArray(req.body.likes)) {
+      items = req.body.likes;
+    } else if (req.body && Array.isArray(req.body.tracks)) {
+      items = req.body.tracks;
+    }
+
+    const result = await importLikedTracks(items);
+    res.json({
+      status: "success",
+      ...result,
+      stats: await getStats()
+    });
+  } catch (err) {
+    res.status(500).json({ detail: err.message });
+  }
+});
+
 // Single Track Metadata AI Analysis
 app.post('/api/analyze/:track_id', async (req, res) => {
   try {
@@ -350,6 +464,7 @@ app.post('/api/analyze/:track_id', async (req, res) => {
     try {
       const aiRes = await analyzeTrackMetadata(track);
       await updateTrackAiTags(trackId, aiRes, "analyzed");
+      await autoSyncMetadataJson();
       const updated = await getTrack(trackId);
       res.json({ status: "success", ai_data: aiRes, track: updated });
     } catch (aiErr) {
@@ -380,6 +495,7 @@ app.post('/api/analyze-audio/:track_id', async (req, res) => {
     try {
       const aiRes = await analyzeTrackAudio(track);
       await updateTrackAiTags(trackId, aiRes, "analyzed");
+      await autoSyncMetadataJson();
       const updated = await getTrack(trackId);
       res.json({ status: "success", ai_data: aiRes, track: updated });
     } catch (aiErr) {
@@ -417,6 +533,8 @@ app.post('/api/batch-analyze', async (req, res) => {
       }
     }
 
+    await autoSyncMetadataJson();
+
     res.json({
       status: "completed",
       processed: results.length,
@@ -430,7 +548,7 @@ app.post('/api/batch-analyze', async (req, res) => {
   }
 });
 
-// Apply tags to file
+// Apply tags (non-destructive SQLite + JSON catalog save by default; physical file write optional)
 app.post('/api/apply-tags/:track_id', async (req, res) => {
   try {
     const trackId = parseInt(req.params.track_id, 10);
@@ -440,23 +558,27 @@ app.post('/api/apply-tags/:track_id', async (req, res) => {
     }
 
     try {
-      writeTagsToFile(t.file_path, t);
+      if (req.body && req.body.write_to_file === true) {
+        writeTagsToFile(t.file_path, t);
+        invalidateCoverCache(t.file_path);
+      }
       await markTrackSaved(trackId);
-      invalidateCoverCache(t.file_path);
+      await autoSyncMetadataJson();
       const updated = await getTrack(trackId);
-      res.json({ status: "success", message: `Tags saved to ${t.file_name}`, track: updated });
+      res.json({ status: "success", message: `Metadata saved to catalog (${t.file_name})`, track: updated });
     } catch (wErr) {
-      res.status(500).json({ detail: `Failed writing tags: ${wErr.message}` });
+      res.status(500).json({ detail: `Failed saving metadata: ${wErr.message}` });
     }
   } catch (err) {
     res.status(500).json({ detail: err.message });
   }
 });
 
-// Batch apply tags to files
+// Batch apply tags (non-destructive SQLite + JSON catalog save by default)
 app.post('/api/batch-apply-tags', async (req, res) => {
   try {
     const trackIds = req.body.track_ids || [];
+    const writeToFile = Boolean(req.body && req.body.write_to_file === true);
     let successCount = 0;
     const errors = [];
 
@@ -464,19 +586,31 @@ app.post('/api/batch-apply-tags', async (req, res) => {
       let t = await getTrack(tid);
       if (!t) continue;
       try {
-        const [p, g, s] = resolveGenreHierarchy(t.parent_genre, t.genre, t.sub_genre);
-        if (p && p !== t.parent_genre) {
-          await updateTrackAiTags(tid, { parent_genre: p, genre: g, sub_genre: s }, t.status || "saved");
+        const resolved = resolveFullTaxonomy({
+          parent_genre: t.parent_genre,
+          genre: t.genre,
+          sub_genre: t.sub_genre,
+          styles: t.styles,
+          mood: t.mood,
+          decade: t.decade,
+          tags: t.tags
+        });
+        if (resolved.parent_genre && resolved.parent_genre !== t.parent_genre) {
+          await updateTrackAiTags(tid, resolved, "saved");
           t = await getTrack(tid);
         }
-        writeTagsToFile(t.file_path, t);
+        if (writeToFile) {
+          writeTagsToFile(t.file_path, t);
+          invalidateCoverCache(t.file_path);
+        }
         await markTrackSaved(tid);
-        invalidateCoverCache(t.file_path);
         successCount++;
       } catch (err) {
         errors.push({ id: tid, title: t.title, error: err.message });
       }
     }
+
+    await autoSyncMetadataJson();
 
     res.json({
       status: "completed",

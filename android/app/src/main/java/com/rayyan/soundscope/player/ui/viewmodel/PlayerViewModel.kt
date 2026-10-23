@@ -94,4 +94,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             repository.toggleTrackLike(track.id, isLiked)
         }
     }
+
+    fun setSleepTimer(minutes: Int) {
+        playerManager.setSleepTimer(minutes)
+    }
 }

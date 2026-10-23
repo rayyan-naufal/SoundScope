@@ -375,6 +375,12 @@
             </svg>
             <span data-i18n="pm_nav_home">Beranda</span>
           </button>
+          <button class="sp-nav-item" id="spNavMixesBtn" data-view="mixes">
+            <svg class="lucide" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#a855f7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3v18"/><path d="M8 7v10"/><path d="M16 7v10"/><path d="M4 11v2"/><path d="M20 11v2"/>
+            </svg>
+            <span data-i18n="pm_nav_mixes">Koleksi Mix & Playlist</span>
+          </button>
           <button class="sp-nav-item" id="spNavAllTracksBtn" data-view="all-tracks">
             <svg class="lucide" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/>
@@ -477,20 +483,22 @@
     <footer class="audio-player-bar" id="audioPlayerBar">
       <div class="player-left">
         <div class="player-art" id="playerCover">
-          <svg class="lucide" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <svg class="lucide" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="10"/>
             <circle cx="12" cy="12" r="2"/>
           </svg>
         </div>
         <div class="player-meta">
           <span class="player-title" id="playerTitle" data-i18n="player_no_track">Tidak ada lagu diputar</span>
-          <span class="player-artist" id="playerArtist">—</span>
+          <div class="player-artist-row">
+            <span class="player-artist" id="playerArtist">—</span>
+            <button id="playerLikeBtn" class="player-like-btn" data-i18n-title="like_song" title="Sukai Lagu">
+              <svg class="heart-icon" id="playerLikeIcon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+              </svg>
+            </button>
+          </div>
         </div>
-        <button id="playerLikeBtn" class="btn-icon player-like-btn" data-i18n-title="like_song" title="Sukai Lagu" style="margin-left: 6px; color: var(--text-3);">
-          <svg class="heart-icon" id="playerLikeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
-          </svg>
-        </button>
       </div>
 
       <div class="player-center">
@@ -504,17 +512,17 @@
             </svg>
           </button>
           <button id="playerPrevBtn" class="btn-icon" data-i18n-title="player_prev_tip" title="Lagu Sebelumnya">
-            <svg class="lucide" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <svg class="lucide" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <polygon points="19 20 9 12 19 4 19 20"/><line x1="5" x2="5" y1="19" y2="5"/>
             </svg>
           </button>
           <button id="playerPlayPauseBtn" class="btn-transport-play" data-i18n-title="player_play_tip" title="Putar / Jeda (Space)">
-            <svg class="lucide" id="playIconSvg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            <svg class="lucide" id="playIconSvg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
               <polygon points="5 3 19 12 5 21 5 3"/>
             </svg>
           </button>
           <button id="playerNextBtn" class="btn-icon" data-i18n-title="player_next_tip" title="Lagu Berikutnya">
-            <svg class="lucide" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <svg class="lucide" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/>
             </svg>
           </button>
@@ -533,6 +541,31 @@
       </div>
 
       <div class="player-right">
+        <button id="playerRadioBtn" class="btn-icon" title="Mulai Song Radio dari lagu ini (📻)">
+          <svg class="lucide" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>
+          </svg>
+        </button>
+        <!-- Sleep Timer (Spotify-style) -->
+        <div class="sleep-timer-wrap">
+          <button id="playerSleepTimerBtn" class="btn-icon" data-i18n-title="sleep_timer_tip" title="Sleep Timer (Otomatis Jeda)">
+            <svg class="lucide" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/>
+              <polyline points="12 6 12 12 16 14"/>
+            </svg>
+            <span id="sleepTimerBadge" class="sleep-timer-badge" style="display:none;"></span>
+          </button>
+          <div id="sleepTimerDropdown" class="sleep-timer-dropdown" style="display:none;">
+            <div class="sleep-timer-header" data-i18n="sleep_timer_title">Sleep Timer</div>
+            <button class="sleep-timer-item active" data-minutes="0" data-i18n="sleep_timer_off">Mati (Off)</button>
+            <button class="sleep-timer-item" data-minutes="15" data-i18n="sleep_timer_15m">15 Menit</button>
+            <button class="sleep-timer-item" data-minutes="30" data-i18n="sleep_timer_30m">30 Menit</button>
+            <button class="sleep-timer-item" data-minutes="45" data-i18n="sleep_timer_45m">45 Menit</button>
+            <button class="sleep-timer-item" data-minutes="60" data-i18n="sleep_timer_60m">60 Menit</button>
+            <button class="sleep-timer-item" data-minutes="-1" data-i18n="sleep_timer_end_of_track">Akhir Lagu Ini</button>
+          </div>
+        </div>
+
         <button id="playerQueueToggleBtn" class="btn-icon" data-i18n-title="pm_queue_title" title="Antrean Putar (Queue)">
           <svg class="lucide" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
             <line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/>
@@ -738,6 +771,38 @@
           </select>
           <span class="form-help" data-i18n="settings_default_mode_help">Pilih tampilan utama yang dibuka saat aplikasi pertama kali dijalankan.</span>
         </div>
+
+        <!-- Android Companion & Metadata Sync -->
+        <div class="sync-section-card">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <svg class="lucide" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><line x1="12" x2="12.01" y1="18" y2="18"/>
+            </svg>
+            <span style="font-weight:600; font-size:13px; color:var(--text);" data-i18n="sync_title">Sinkronisasi Android & Metadata</span>
+          </div>
+          <span class="form-help" style="margin:0;">Ekspor metadata untuk Android atau sinkronisasi daftar lagu yang disukai secara dua arah (Two-Way Likes Sync).</span>
+          <div class="sync-buttons-row">
+            <button type="button" class="btn-secondary" id="exportMetadataBtn">
+              <svg class="lucide" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>
+              </svg>
+              <span data-i18n="sync_export_meta">Ekspor Metadata (.json)</span>
+            </button>
+            <button type="button" class="btn-secondary" id="exportLikesBtn">
+              <svg class="lucide" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+              </svg>
+              <span data-i18n="sync_export_likes">Ekspor Lagu Disukai</span>
+            </button>
+            <label class="btn-secondary" style="margin:0; cursor:pointer;" id="importLikesLabel">
+              <svg class="lucide" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>
+              </svg>
+              <span data-i18n="sync_import_likes">Impor Lagu Disukai</span>
+              <input type="file" id="importLikesFileInput" accept=".json,application/json" style="display:none;">
+            </label>
+          </div>
+        </div>
       </div>
       <div class="modal-footer">
         <button id="cancelSettingsBtn" class="btn-secondary" data-i18n="settings_close">Tutup</button>
@@ -787,23 +852,27 @@
             <input type="text" id="editParentGenre" class="form-input" data-i18n-placeholder="edit_parent_ph" placeholder="e.g. EDM, Rock">
           </div>
           <div class="form-group">
-            <label class="form-label" for="editGenre" data-i18n="edit_genre_label">Genre Utama</label>
-            <input type="text" id="editGenre" class="form-input" data-i18n-placeholder="edit_genre_ph" placeholder="e.g. Techno">
+            <label class="form-label" for="editGenre" data-i18n="edit_genre_label">Style / Genre Utama</label>
+            <input type="text" id="editGenre" class="form-input" data-i18n-placeholder="edit_genre_ph" placeholder="e.g. Progressive House">
           </div>
           <div class="form-group">
-            <label class="form-label" for="editSubGenre" data-i18n="edit_subgenre_label">Sub-Genre</label>
-            <input type="text" id="editSubGenre" class="form-input" data-i18n-placeholder="edit_subgenre_ph" placeholder="e.g. Acid Techno">
+            <label class="form-label" for="editSubGenre" data-i18n="edit_subgenre_label">Sub-Styles Tambahan (Koma)</label>
+            <input type="text" id="editSubGenre" class="form-input" data-i18n-placeholder="edit_subgenre_ph" placeholder="e.g. Melodic Techno, Trance">
           </div>
         </div>
 
-        <div class="form-row-2">
+        <div class="form-row-3">
+          <div class="form-group">
+            <label class="form-label" for="editMood">Mood / Vibe (1-2 Item)</label>
+            <input type="text" id="editMood" class="form-input" placeholder="e.g. Energetic, Uplifting">
+          </div>
           <div class="form-group">
             <label class="form-label" for="editTempo" data-i18n="edit_tempo_label">Tempo / BPM</label>
             <input type="text" id="editTempo" class="form-input mono" data-i18n-placeholder="edit_tempo_ph" placeholder="e.g. Fast (~128 BPM), Slow">
           </div>
           <div class="form-group">
             <label class="form-label" for="editTagsInput" data-i18n="edit_tags_label">Semua Tag (Koma)</label>
-            <input type="text" id="editTagsInput" class="form-input" data-i18n-placeholder="edit_tags_ph" placeholder="2020s, EDM, Techno">
+            <input type="text" id="editTagsInput" class="form-input" data-i18n-placeholder="edit_tags_ph" placeholder="2020s, EDM, workout, synth-heavy">
           </div>
         </div>
 
@@ -921,6 +990,11 @@
 
   <!-- Player Track Context Menu (Floating) -->
   <div class="sp-context-menu" id="spContextMenu" style="display:none;">
+    <div class="sp-menu-item" id="ctxStartRadio">
+      <svg class="lucide" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#a855f7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg>
+      <span data-i18n="pm_start_radio">Mulai Song Radio (📻)</span>
+    </div>
+    <div class="sp-menu-divider"></div>
     <div class="sp-menu-item" id="ctxPlayNext">
       <svg class="lucide" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/></svg>
       <span data-i18n="pm_play_next">Putar Berikutnya</span>

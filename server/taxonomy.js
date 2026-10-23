@@ -316,7 +316,21 @@ const GENRE_TO_PARENT = {
   "lilith": "Rock",
   "ccm": "Pop",
   "girl group": "Pop",
-  "hawaiian": "Folk"
+  "hawaiian": "Folk",
+  "big room": "EDM",
+  "electroclash": "Electronic",
+  "sad lo-fi": "Pop",
+  "lo-fi": "Electronic",
+  "alt z": "Pop",
+  "afrofuturism": "R&B",
+  "horrorcore": "Hip Hop",
+  "sped up": "Pop",
+  "slowed": "Pop",
+  "slowed and reverb": "Pop",
+  "bedroom pop": "Pop",
+  "dark pop": "Pop",
+  "phonk": "Hip Hop",
+  "drift phonk": "Hip Hop"
 };
 
 const KEYWORD_PATTERNS = [
@@ -365,10 +379,159 @@ function inferParentFromGenre(genreStr) {
   return null;
 }
 
-function resolveGenreHierarchy(parentGenre, genre, subGenre) {
+const STANDARD_MOODS = [
+  "Chill",
+  "Energetic",
+  "Melancholic",
+  "Dark",
+  "Dreamy",
+  "Uplifting",
+  "Romantic",
+  "Focus/Atmospheric",
+  "Aggressive",
+  "Party/Groovy"
+];
+
+const MOOD_SYNONYMS = {
+  "chill": "Chill",
+  "relaxed": "Chill",
+  "calm": "Chill",
+  "laid-back": "Chill",
+  "lo-fi": "Chill",
+  "energetic": "Energetic",
+  "upbeat": "Energetic",
+  "hype": "Energetic",
+  "high energy": "Energetic",
+  "driving": "Energetic",
+  "melancholic": "Melancholic",
+  "sad": "Melancholic",
+  "emotional": "Melancholic",
+  "nostalgic": "Melancholic",
+  "bittersweet": "Melancholic",
+  "dark": "Dark",
+  "moody": "Dark",
+  "brooding": "Dark",
+  "intense": "Dark",
+  "dreamy": "Dreamy",
+  "ethereal": "Dreamy",
+  "hypnotic": "Dreamy",
+  "floating": "Dreamy",
+  "uplifting": "Uplifting",
+  "happy": "Uplifting",
+  "euphoric": "Uplifting",
+  "feel-good": "Uplifting",
+  "inspiring": "Uplifting",
+  "romantic": "Romantic",
+  "sensual": "Romantic",
+  "intimate": "Romantic",
+  "warm": "Romantic",
+  "focus/atmospheric": "Focus/Atmospheric",
+  "focus": "Focus/Atmospheric",
+  "atmospheric": "Focus/Atmospheric",
+  "ambient": "Focus/Atmospheric",
+  "cinematic": "Focus/Atmospheric",
+  "instrumental": "Focus/Atmospheric",
+  "aggressive": "Aggressive",
+  "heavy": "Aggressive",
+  "angry": "Aggressive",
+  "raw": "Aggressive",
+  "cathartic": "Aggressive",
+  "party/groovy": "Party/Groovy",
+  "party": "Party/Groovy",
+  "groovy": "Party/Groovy",
+  "funky": "Party/Groovy",
+  "danceable": "Party/Groovy",
+  "club": "Party/Groovy"
+};
+
+function normalizeStyles(stylesInput, fallbackGenre = null, fallbackSubGenre = null, parentGenre = null) {
+  let rawList = [];
+  if (Array.isArray(stylesInput)) {
+    rawList = stylesInput;
+  } else if (typeof stylesInput === "string" && stylesInput.trim()) {
+    try {
+      const parsed = JSON.parse(stylesInput);
+      if (Array.isArray(parsed)) rawList = parsed;
+      else rawList = stylesInput.split(/[,;/]+/);
+    } catch (_) {
+      rawList = stylesInput.split(/[,;/]+/);
+    }
+  }
+
+  if (fallbackGenre && typeof fallbackGenre === "string") {
+    rawList.push(...fallbackGenre.split(/[,;/]+/));
+  }
+  if (fallbackSubGenre && typeof fallbackSubGenre === "string") {
+    rawList.push(...fallbackSubGenre.split(/[,;/]+/));
+  }
+
+  const seen = new Set();
+  const cleaned = [];
+  const parentLower = parentGenre ? String(parentGenre).trim().toLowerCase() : "";
+
+  for (const item of rawList) {
+    if (!item || typeof item !== "string") continue;
+    const str = item.trim();
+    if (!str) continue;
+    const lower = str.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    cleaned.push(str);
+  }
+
+  // If we have multiple styles and one is just the exact parent genre name, keep the more specific styles
+  const filtered = cleaned.length > 1 && parentLower
+    ? cleaned.filter(s => s.toLowerCase() !== parentLower)
+    : cleaned;
+
+  const finalList = (filtered.length > 0 ? filtered : cleaned).slice(0, 4);
+  return finalList;
+}
+
+function normalizeMoods(moodInput) {
+  let rawList = [];
+  if (Array.isArray(moodInput)) {
+    rawList = moodInput;
+  } else if (typeof moodInput === "string" && moodInput.trim()) {
+    try {
+      const parsed = JSON.parse(moodInput);
+      if (Array.isArray(parsed)) rawList = parsed;
+      else rawList = moodInput.split(/[,;]+/);
+    } catch (_) {
+      rawList = moodInput.split(/[,;]+/);
+    }
+  }
+
+  const seen = new Set();
+  const result = [];
+  for (const item of rawList) {
+    if (!item || typeof item !== "string") continue;
+    const str = item.trim();
+    if (!str) continue;
+    const lower = str.toLowerCase();
+    const mapped = MOOD_SYNONYMS[lower] || STANDARD_MOODS.find(m => m.toLowerCase() === lower) || str;
+    const mappedLower = mapped.toLowerCase();
+    if (!seen.has(mappedLower)) {
+      seen.add(mappedLower);
+      result.push(mapped);
+    }
+    if (result.length >= 2) break;
+  }
+  return result;
+}
+
+function resolveGenreHierarchy(parentGenre, genre, subGenre, stylesInput = null) {
   const cleanParent = parentGenre ? String(parentGenre).trim() : null;
   let cleanGenre = genre ? String(genre).trim() : null;
   let cleanSub = subGenre ? String(subGenre).trim() : null;
+
+  const styles = normalizeStyles(stylesInput, cleanGenre, cleanSub, cleanParent);
+  if (!cleanGenre && styles.length > 0) {
+    cleanGenre = styles[0];
+  }
+  if (!cleanSub && styles.length > 1) {
+    cleanSub = styles.slice(1).join(", ");
+  }
 
   let finalParent = cleanParent;
 
@@ -376,17 +539,18 @@ function resolveGenreHierarchy(parentGenre, genre, subGenre) {
     const canonical = canonicalizeParentGenre(cleanParent);
     finalParent = canonical || cleanParent;
   } else {
-    if (cleanGenre) {
-      finalParent = inferParentFromGenre(cleanGenre);
-    }
-    if (!finalParent && cleanSub) {
-      finalParent = inferParentFromGenre(cleanSub);
+    for (const candidate of [...styles, cleanGenre, cleanSub]) {
+      if (candidate) {
+        finalParent = inferParentFromGenre(candidate);
+        if (finalParent) break;
+      }
     }
   }
 
   if (!cleanGenre && cleanSub) {
-    cleanGenre = cleanSub;
-    cleanSub = null;
+    const parts = cleanSub.split(",").map(s => s.trim()).filter(Boolean);
+    cleanGenre = parts[0] || cleanSub;
+    cleanSub = parts.length > 1 ? parts.slice(1).join(", ") : null;
   }
 
   if (cleanGenre && cleanSub && cleanGenre.toLowerCase() === cleanSub.toLowerCase()) {
@@ -396,33 +560,55 @@ function resolveGenreHierarchy(parentGenre, genre, subGenre) {
   return [finalParent, cleanGenre, cleanSub];
 }
 
-function formatTrackTags(parentGenre, genre, subGenre, decade, extraTags = null) {
+function resolveFullTaxonomy({ parent_genre, genre, sub_genre, styles, mood } = {}) {
+  const [finalParent, cleanGenre, cleanSub] = resolveGenreHierarchy(parent_genre, genre, sub_genre, styles);
+  const finalStyles = normalizeStyles(styles, cleanGenre, cleanSub, finalParent);
+  const finalMood = normalizeMoods(mood);
+  const derivedGenre = finalStyles[0] || cleanGenre || null;
+  const derivedSub = finalStyles.length > 1
+    ? finalStyles.slice(1).join(", ")
+    : (cleanSub && (!derivedGenre || cleanSub.toLowerCase() !== derivedGenre.toLowerCase()) ? cleanSub : null);
+
+  return {
+    parent_genre: finalParent,
+    genre: derivedGenre,
+    sub_genre: derivedSub,
+    styles: finalStyles,
+    mood: finalMood
+  };
+}
+
+function formatTrackTags(parentGenre, genre, subGenre, decade, extraTags = null, styles = null, mood = null) {
   const tags = [];
-  if (decade && String(decade).trim()) {
-    tags.push(String(decade).trim());
+  const seenLower = new Set();
+
+  const addTag = (val) => {
+    if (!val || typeof val !== "string") return;
+    const cleaned = val.trim();
+    if (!cleaned) return;
+    const lower = cleaned.toLowerCase();
+    if (!seenLower.has(lower)) {
+      seenLower.add(lower);
+      tags.push(cleaned);
+    }
+  };
+
+  if (decade) addTag(String(decade));
+  if (parentGenre) addTag(String(parentGenre));
+  if (genre) addTag(String(genre));
+
+  if (Array.isArray(styles)) {
+    styles.forEach(s => addTag(s));
   }
-  if (parentGenre && String(parentGenre).trim()) {
-    const p = String(parentGenre).trim();
-    if (!tags.includes(p)) tags.push(p);
+  if (subGenre) {
+    String(subGenre).split(",").forEach(s => addTag(s));
   }
-  if (genre && String(genre).trim()) {
-    const g = String(genre).trim();
-    if (!tags.includes(g)) tags.push(g);
-  }
-  if (subGenre && String(subGenre).trim()) {
-    const s = String(subGenre).trim();
-    if (!tags.includes(s)) tags.push(s);
+  if (Array.isArray(mood)) {
+    mood.forEach(m => addTag(m));
   }
 
   if (Array.isArray(extraTags)) {
-    extraTags.forEach(t => {
-      if (t && typeof t === 'string') {
-        const cleaned = t.trim();
-        if (cleaned && !tags.includes(cleaned)) {
-          tags.push(cleaned);
-        }
-      }
-    });
+    extraTags.forEach(t => addTag(t));
   }
 
   return tags;
@@ -432,8 +618,12 @@ module.exports = {
   PARENT_GENRES,
   PARENT_GENRES_LOOKUP,
   GENRE_TO_PARENT,
+  STANDARD_MOODS,
   canonicalizeParentGenre,
   inferParentFromGenre,
+  normalizeStyles,
+  normalizeMoods,
   resolveGenreHierarchy,
+  resolveFullTaxonomy,
   formatTrackTags
 };

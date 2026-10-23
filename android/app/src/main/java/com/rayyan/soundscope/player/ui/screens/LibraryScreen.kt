@@ -18,9 +18,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -60,6 +64,14 @@ fun LibraryScreen(
     val allTracks by libraryViewModel.allTracks.collectAsState()
     val totalDurationMs by libraryViewModel.totalDurationMs.collectAsState()
     val playerState by playerViewModel.playerState.collectAsState()
+    val syncResult by libraryViewModel.syncResult.collectAsState()
+    val isSyncing by libraryViewModel.isSyncing.collectAsState()
+
+    val importMetadataLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let { libraryViewModel.importMetadata(it) }
+    }
 
     Column(
         modifier = modifier
@@ -90,16 +102,69 @@ fun LibraryScreen(
                 )
             }
 
-            IconButton(
-                onClick = { libraryViewModel.startAudioScan() },
-                modifier = Modifier.size(34.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Import soundscope_metadata.json via SAF Picker
+                IconButton(
+                    onClick = { importMetadataLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
+                    modifier = Modifier.size(34.dp),
+                    enabled = !isSyncing
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Import soundscope_metadata.json",
+                        tint = if (isSyncing) SoundScopePrimary else TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = { libraryViewModel.startAudioScan() },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Rescan Audio",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        // --- Sync Result Banner ---
+        if (syncResult != null) {
+            val res = syncResult!!
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .background(SoundScopeSurface, RoundedCornerShape(8.dp))
+                    .border(1.dp, if (res.isSuccess) SoundScopePrimary else Color.Red, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "Rescan Audio",
-                    tint = TextSecondary,
-                    modifier = Modifier.size(18.dp)
+                Text(
+                    text = if (res.isSuccess) {
+                        "Imported: ${res.matchedCount}/${res.totalImported} tracks matched (${res.likedUpdatedCount} likes updated)"
+                    } else {
+                        "Import error: ${res.errorMessage ?: "Unknown error"}"
+                    },
+                    color = if (res.isSuccess) SoundScopePrimary else Color.Red,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
                 )
+                IconButton(
+                    onClick = { libraryViewModel.clearSyncResult() },
+                    modifier = Modifier.size(24.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Dismiss",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
             }
         }
 

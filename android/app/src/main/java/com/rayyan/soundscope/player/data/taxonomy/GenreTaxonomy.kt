@@ -124,7 +124,23 @@ object GenreTaxonomy {
         "baroque" to "Classical",
         "romantic" to "Classical",
         "orchestral" to "Classical",
-        "soundtrack" to "Classical"
+        "soundtrack" to "Classical",
+
+        // Additional Micro-genres
+        "big room" to "EDM",
+        "electroclash" to "Electronic",
+        "sad lo-fi" to "Pop",
+        "lo-fi" to "Electronic",
+        "alt z" to "Pop",
+        "afrofuturism" to "R&B",
+        "horrorcore" to "Hip Hop",
+        "sped up" to "Pop",
+        "slowed" to "Pop",
+        "slowed and reverb" to "Pop",
+        "bedroom pop" to "Pop",
+        "dark pop" to "Pop",
+        "phonk" to "Hip Hop",
+        "drift phonk" to "Hip Hop"
     )
 
     private val ID3V1_GENRES = arrayOf(

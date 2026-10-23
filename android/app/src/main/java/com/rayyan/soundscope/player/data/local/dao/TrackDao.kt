@@ -17,6 +17,12 @@ interface TrackDao {
     @Query("SELECT * FROM tracks ORDER BY dateAdded DESC LIMIT :limit")
     fun getRecentlyAddedFlow(limit: Int = 20): Flow<List<TrackEntity>>
 
+    @Query("SELECT * FROM tracks")
+    suspend fun getAllTracks(): List<TrackEntity>
+
+    @Query("SELECT * FROM tracks WHERE isLiked = 1")
+    suspend fun getLikedTracks(): List<TrackEntity>
+
     @Query("SELECT * FROM tracks WHERE id = :id")
     suspend fun getTrackById(id: Long): TrackEntity?
 
@@ -35,6 +41,10 @@ interface TrackDao {
            OR artist LIKE '%' || :query || '%' 
            OR album LIKE '%' || :query || '%' 
            OR genre LIKE '%' || :query || '%' 
+           OR subGenre LIKE '%' || :query || '%'
+           OR styles LIKE '%' || :query || '%'
+           OR mood LIKE '%' || :query || '%'
+           OR tags LIKE '%' || :query || '%'
            OR parentGenre LIKE '%' || :query || '%'
         ORDER BY title COLLATE NOCASE ASC
     """)
@@ -43,8 +53,8 @@ interface TrackDao {
     @Query("""
         SELECT * FROM tracks 
         WHERE (:parentGenre IS NULL OR parentGenre = :parentGenre)
-          AND (:genre IS NULL OR genre = :genre)
-          AND (:subGenre IS NULL OR subGenre = :subGenre)
+          AND (:genre IS NULL OR genre = :genre OR styles LIKE '%' || :genre || '%')
+          AND (:subGenre IS NULL OR subGenre = :subGenre OR genre = :subGenre OR styles LIKE '%' || :subGenre || '%')
           AND (:decade IS NULL OR decade = :decade)
           AND (:tempo IS NULL OR tempo LIKE '%' || :tempo || '%')
           AND (:isLikedOnly = 0 OR isLiked = 1)
@@ -104,6 +114,9 @@ interface TrackDao {
 
     @Update
     suspend fun update(track: TrackEntity)
+
+    @Update
+    suspend fun updateAll(tracks: List<TrackEntity>): Int
 
     @Query("UPDATE tracks SET isLiked = :isLiked WHERE id = :trackId")
     suspend fun setLiked(trackId: Long, isLiked: Boolean)
