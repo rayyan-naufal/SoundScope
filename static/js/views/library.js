@@ -631,9 +631,23 @@ export function renderLibraryView(viewportEl, params = {}) {
       }
     };
 
+    const onContextMenu = (e) => {
+      const card = e.target.closest('[data-album-open]');
+      if (!card) return;
+      e.preventDefault();
+      store.emit('contextMenu:open', {
+        type: 'album',
+        albumName: card.dataset.albumOpen,
+        artistName: card.dataset.albumArtist || '',
+        x: e.clientX,
+        y: e.clientY
+      });
+    };
+
     searchInput?.addEventListener('input', onInput);
     sortSelect?.addEventListener('change', onSort);
     gridEl?.addEventListener('click', onClick);
+    gridEl?.addEventListener('contextmenu', onContextMenu);
     renderGrid();
 
     subCleanup = () => {
@@ -642,6 +656,7 @@ export function renderLibraryView(viewportEl, params = {}) {
       searchInput?.removeEventListener('input', onInput);
       sortSelect?.removeEventListener('change', onSort);
       gridEl?.removeEventListener('click', onClick);
+      gridEl?.removeEventListener('contextmenu', onContextMenu);
     };
   }
 
@@ -732,9 +747,22 @@ export function renderLibraryView(viewportEl, params = {}) {
       }
     };
 
+    const onContextMenu = (e) => {
+      const card = e.target.closest('[data-artist-open]');
+      if (!card) return;
+      e.preventDefault();
+      store.emit('contextMenu:open', {
+        type: 'artist',
+        artistName: card.dataset.artistOpen,
+        x: e.clientX,
+        y: e.clientY
+      });
+    };
+
     searchInput?.addEventListener('input', onInput);
     sortSelect?.addEventListener('change', onSort);
     gridEl?.addEventListener('click', onClick);
+    gridEl?.addEventListener('contextmenu', onContextMenu);
     renderGrid();
 
     subCleanup = () => {
@@ -743,6 +771,7 @@ export function renderLibraryView(viewportEl, params = {}) {
       searchInput?.removeEventListener('input', onInput);
       sortSelect?.removeEventListener('change', onSort);
       gridEl?.removeEventListener('click', onClick);
+      gridEl?.removeEventListener('contextmenu', onContextMenu);
     };
   }
 
@@ -1112,7 +1141,22 @@ export function renderAlbumDetailView(viewportEl, params = {}) {
     }
   }
 
+  function onContextMenu(e) {
+    const albumCard = e.target.closest('[data-action="open-album"]');
+    if (albumCard && albumCard.dataset.album) {
+      e.preventDefault();
+      store.emit('contextMenu:open', {
+        type: 'album',
+        albumName: albumCard.dataset.album,
+        artistName: albumCard.dataset.artist || primaryArtist,
+        x: e.clientX,
+        y: e.clientY
+      });
+    }
+  }
+
   viewportEl.addEventListener('click', onClick);
+  viewportEl.addEventListener('contextmenu', onContextMenu);
 
   return {
     onPlaybackChange(player) { tlHandle.updatePlayingState(player?.currentTrackId, player?.isPlaying); },
@@ -1120,6 +1164,7 @@ export function renderAlbumDetailView(viewportEl, params = {}) {
     cleanup() {
       tlHandle.destroy();
       viewportEl.removeEventListener('click', onClick);
+      viewportEl.removeEventListener('contextmenu', onContextMenu);
     }
   };
 }
@@ -1360,7 +1405,33 @@ export function renderArtistDetailView(viewportEl, params = {}) {
     }
   }
 
+  function onContextMenu(e) {
+    const albumCard = e.target.closest('[data-action="open-album"]');
+    if (albumCard && albumCard.dataset.album) {
+      e.preventDefault();
+      store.emit('contextMenu:open', {
+        type: 'album',
+        albumName: albumCard.dataset.album,
+        artistName: albumCard.dataset.artist || artistName,
+        x: e.clientX,
+        y: e.clientY
+      });
+      return;
+    }
+    const artistCard = e.target.closest('[data-action="open-artist"]');
+    if (artistCard && artistCard.dataset.artist) {
+      e.preventDefault();
+      store.emit('contextMenu:open', {
+        type: 'artist',
+        artistName: artistCard.dataset.artist,
+        x: e.clientX,
+        y: e.clientY
+      });
+    }
+  }
+
   viewportEl.addEventListener('click', onClick);
+  viewportEl.addEventListener('contextmenu', onContextMenu);
 
   return {
     onPlaybackChange(player) {
@@ -1375,6 +1446,7 @@ export function renderArtistDetailView(viewportEl, params = {}) {
       topTlHandle?.destroy();
       featTlHandle?.destroy();
       viewportEl.removeEventListener('click', onClick);
+      viewportEl.removeEventListener('contextmenu', onContextMenu);
     }
   };
 }

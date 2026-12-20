@@ -3,6 +3,10 @@ name = "soundscope"
 version = "2.0.0"
 edition = "2021"
 
+[features]
+default = ["desktop"]
+desktop = ["dep:tao", "dep:wry", "dep:image"]
+
 [dependencies]
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["io"] }
@@ -25,3 +29,6 @@ dirs = "5.0"
 mime_guess = "2.0"
 base64 = "0.22"
 rand = "0.8"
+tao = { version = "0.38", optional = true }
+wry = { version = "0.58", optional = true }
+image = { version = "0.25", optional = true, default-features = false, features = ["ico", "png"] }

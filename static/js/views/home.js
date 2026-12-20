@@ -756,14 +756,38 @@ export function renderHomeView(viewportEl) {
   }
 
   function onContextMenu(e) {
-    const item = e.target.closest('[data-track-id]');
-    if (!item) return;
-    e.preventDefault();
-    store.emit('contextMenu:open', {
-      trackId: Number(item.dataset.trackId),
-      x: e.clientX,
-      y: e.clientY
-    });
+    const trackItem = e.target.closest('[data-track-id]');
+    if (trackItem) {
+      e.preventDefault();
+      store.emit('contextMenu:open', {
+        type: 'track',
+        trackId: Number(trackItem.dataset.trackId),
+        x: e.clientX,
+        y: e.clientY
+      });
+      return;
+    }
+    const mixCard = e.target.closest('[data-mix-id]');
+    if (mixCard) {
+      e.preventDefault();
+      store.emit('contextMenu:open', {
+        type: 'mix',
+        mixId: mixCard.dataset.mixId,
+        x: e.clientX,
+        y: e.clientY
+      });
+      return;
+    }
+    const artistCard = e.target.closest('[data-artist]');
+    if (artistCard) {
+      e.preventDefault();
+      store.emit('contextMenu:open', {
+        type: 'artist',
+        artistName: artistCard.dataset.artist,
+        x: e.clientX,
+        y: e.clientY
+      });
+    }
   }
 
   viewportEl.addEventListener('click', onClick);

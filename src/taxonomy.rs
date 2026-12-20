@@ -157,6 +157,7 @@ static GENRE_TO_PARENT: LazyLock<HashMap<&'static str, &'static str>> = LazyLock
     m.insert("slowed and reverb", "Pop");
     m.insert("ccm", "Pop");
     m.insert("girl group", "Pop");
+    m.insert("ukulele pop", "Pop");
 
     // EDM / Dance
     m.insert("edm", "EDM");
@@ -196,6 +197,7 @@ static GENRE_TO_PARENT: LazyLock<HashMap<&'static str, &'static str>> = LazyLock
     m.insert("drum & bass", "EDM");
     m.insert("dnb", "EDM");
     m.insert("liquid dnb", "EDM");
+    m.insert("liquid funk", "EDM");
     m.insert("neurofunk", "EDM");
     m.insert("hardstyle", "EDM");
     m.insert("rawstyle", "EDM");
@@ -211,6 +213,7 @@ static GENRE_TO_PARENT: LazyLock<HashMap<&'static str, &'static str>> = LazyLock
     m.insert("bass music", "EDM");
     m.insert("garage", "EDM");
     m.insert("uk garage", "EDM");
+    m.insert("uk garage-pop", "EDM");
     m.insert("speed garage", "EDM");
     m.insert("bassline", "EDM");
     m.insert("breakbeat", "EDM");
@@ -237,7 +240,9 @@ static GENRE_TO_PARENT: LazyLock<HashMap<&'static str, &'static str>> = LazyLock
     m.insert("gangsta rap", "Hip Hop");
     m.insert("conscious hip hop", "Hip Hop");
     m.insert("cloud rap", "Hip Hop");
+    m.insert("soundcloud rap", "Hip Hop");
     m.insert("horrorcore", "Hip Hop");
+    m.insert("pop rap", "Hip Hop");
     m.insert("phonk", "Hip Hop");
     m.insert("drift phonk", "Hip Hop");
     m.insert("crunk", "Hip Hop");
@@ -256,6 +261,10 @@ static GENRE_TO_PARENT: LazyLock<HashMap<&'static str, &'static str>> = LazyLock
 
     // R&B / Soul / Funk
     m.insert("r&b", "R&B");
+    m.insert("pop r&b", "R&B");
+    m.insert("r&b pop", "R&B");
+    m.insert("trap soul", "R&B");
+    m.insert("trap-soul", "R&B");
     m.insert("contemporary r&b", "R&B");
     m.insert("alternative r&b", "R&B");
     m.insert("alt r&b", "R&B");
@@ -303,6 +312,7 @@ static GENRE_TO_PARENT: LazyLock<HashMap<&'static str, &'static str>> = LazyLock
     m.insert("salsa", "Latin");
     m.insert("bachata", "Latin");
     m.insert("merengue", "Latin");
+    m.insert("merengue electronico", "Latin");
     m.insert("cumbia", "Latin");
     m.insert("latin pop", "Latin");
     m.insert("bossa nova", "Latin");
@@ -358,6 +368,7 @@ static GENRE_TO_PARENT: LazyLock<HashMap<&'static str, &'static str>> = LazyLock
 
     // Folk
     m.insert("folk", "Folk");
+    m.insert("folk-pop", "Folk");
     m.insert("traditional folk", "Folk");
     m.insert("contemporary folk", "Folk");
     m.insert("indie folk", "Folk");

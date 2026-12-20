@@ -372,8 +372,33 @@ export function renderMixesCatalogView(viewportEl, params = {}) {
     }
   };
 
+  const onContextMenu = (e) => {
+    const plCard = e.target.closest('[data-playlist-id]');
+    if (plCard) {
+      e.preventDefault();
+      store.emit('contextMenu:open', {
+        type: 'playlist',
+        playlistId: Number(plCard.dataset.playlistId),
+        x: e.clientX,
+        y: e.clientY
+      });
+      return;
+    }
+    const mixCard = e.target.closest('[data-mix-id]');
+    if (mixCard) {
+      e.preventDefault();
+      store.emit('contextMenu:open', {
+        type: 'mix',
+        mixId: mixCard.dataset.mixId,
+        x: e.clientX,
+        y: e.clientY
+      });
+    }
+  };
+
   searchInput?.addEventListener('input', onInput);
   viewportEl.addEventListener('click', onClick);
+  viewportEl.addEventListener('contextmenu', onContextMenu);
   renderGrids();
 
   return {
@@ -381,6 +406,7 @@ export function renderMixesCatalogView(viewportEl, params = {}) {
       onSearchDeb.cancel();
       searchInput?.removeEventListener('input', onInput);
       viewportEl.removeEventListener('click', onClick);
+      viewportEl.removeEventListener('contextmenu', onContextMenu);
     }
   };
 }

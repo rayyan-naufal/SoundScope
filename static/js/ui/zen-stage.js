@@ -57,7 +57,7 @@ export function initZenStage(zenEl) {
       <div class="ss-zen-backdrop-mesh"></div>
     </div>
 
-    <header class="ss-zen-topbar">
+    <header class="ss-zen-topbar" data-window-drag="true">
       <div class="ss-zen-context-pill" id="ssZenContextPill">
         ${ICONS.audioWaveform}
         <strong id="ssZenContextText">SoundScope</strong>

@@ -1912,6 +1912,54 @@
   color: var(--ink-muted);
 }
 
+.ss-ctx-head-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-xs);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.ss-ctx-head-icon--round {
+  border-radius: 50%;
+}
+
+.ss-ctx-head-icon .ss-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.ss-ctx-item:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.ss-ctx-item:disabled:hover {
+  background: transparent;
+}
+
+.ss-ctx-shortcut {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--ink-muted);
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.ss-ctx-item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* --------------------------------------------------------------------------
    Explore — Interactive Sonic Atlas Canvas
    -------------------------------------------------------------------------- */

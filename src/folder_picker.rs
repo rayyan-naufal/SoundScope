@@ -33,10 +33,14 @@ pub fn browse_folder(initial_dir: Option<&str>) -> Option<String> {
         let utf16: Vec<u8> = ps_script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
         let encoded_cmd = BASE64_STANDARD.encode(&utf16);
 
-        let output = Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded_cmd])
-            .output()
-            .ok()?;
+        let mut cmd = Command::new("powershell");
+        cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded_cmd]);
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        let output = cmd.output().ok()?;
 
         if output.status.success() {
             let out_str = String::from_utf8_lossy(&output.stdout).trim().to_string();

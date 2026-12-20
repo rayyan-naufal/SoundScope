@@ -788,6 +788,18 @@
   margin: 0 2px;
 }
 
+html[data-native="true"] .ss-zen-topbar {
+  height: var(--topbar-h);
+  padding-right: 156px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html[data-native="true"] .ss-rail-brand-row {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 /* ============================================================================
    3. COMMAND PALETTE (Ctrl+K / /)
    ============================================================================ */

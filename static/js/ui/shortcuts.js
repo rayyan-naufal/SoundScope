@@ -2,6 +2,8 @@
 
 import {
   store,
+  navigateBack,
+  navigateForward,
   setDrawer,
   toggleDrawer,
   setZenOpen,
@@ -223,6 +225,19 @@ export function initShortcuts() {
         e.preventDefault();
       }
       return;
+    }
+
+    if (e.altKey && !mod && !e.shiftKey) {
+      if (key === "ArrowLeft") {
+        e.preventDefault();
+        navigateBack();
+        return;
+      }
+      if (key === "ArrowRight") {
+        e.preventDefault();
+        navigateForward();
+        return;
+      }
     }
 
     // Do not intercept typing or modal interactions

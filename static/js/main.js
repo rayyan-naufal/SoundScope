@@ -268,8 +268,40 @@ async function boot() {
   safeMount("libraryModal", () => initLibraryModal(modalRootEl));
   safeMount("shortcuts", () => initShortcuts());
 
-  // 4. Bind cross-module bus listeners
+  // 4. Bind cross-module bus listeners & global context menu guard
   bindGlobalEvents();
+  document.addEventListener("contextmenu", (e) => {
+    const target = e.target;
+    if (target && typeof target.closest === "function") {
+      if (target.closest("#ssContextMenuRoot")) {
+        e.preventDefault();
+        return; // Keep active entity menu intact while blocking browser menu
+      }
+      const editable = target.closest("input, textarea, [contenteditable]");
+      if (editable) {
+        const tag = editable.tagName;
+        const type = (editable.getAttribute("type") || "").toLowerCase();
+        const isNonTextInput =
+          tag === "INPUT" &&
+          ["button", "submit", "reset", "checkbox", "radio", "range", "color", "file"].includes(type);
+        const isTextEditable =
+          (tag === "INPUT" && !isNonTextInput) ||
+          tag === "TEXTAREA" ||
+          Boolean(editable.isContentEditable);
+        if (isTextEditable) {
+          store.emit("contextMenu:close");
+          return; // Allow native Cut/Copy/Paste/Select-All in text editing fields
+        }
+      }
+    }
+    if (e.defaultPrevented) return; // Already handled by an entity-specific menu
+    e.preventDefault();
+    store.emit("contextMenu:open", {
+      type: "canvas",
+      x: e.clientX,
+      y: e.clientY
+    });
+  });
 
   // 5. Single-pass parallel initial data hydration
   await fetchLibraryBundle({ includeSettings: true, includePlayerState: true });

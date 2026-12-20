@@ -29,6 +29,147 @@ const BRAND_SVG = `
   <circle cx="50" cy="50" r="5.5" fill="var(--bg-surface)"/>
 </svg>`;
 
+const WIN_ICON_MIN = `<svg viewBox="0 0 10 10" aria-hidden="true"><line x1="0" y1="5" x2="10" y2="5" stroke="currentColor" stroke-width="1"/></svg>`;
+const WIN_ICON_MAX = `<svg viewBox="0 0 10 10" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1"/></svg>`;
+const WIN_ICON_RESTORE = `<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5V0.5H9.5V7.5H7.5" fill="none" stroke="currentColor" stroke-width="1"/><rect x="0.5" y="2.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1"/></svg>`;
+const WIN_ICON_CLOSE = `<svg viewBox="0 0 10 10" aria-hidden="true"><line x1="0.5" y1="0.5" x2="9.5" y2="9.5" stroke="currentColor" stroke-width="1.1"/><line x1="9.5" y1="0.5" x2="0.5" y2="9.5" stroke="currentColor" stroke-width="1.1"/></svg>`;
+
+const DRAG_IGNORE_SELECTOR =
+  'button, a, input, select, textarea, kbd, [role="button"], [role="tab"], [data-window-drag-ignore], .ss-win-controls, .ss-topbar-search-trigger, .ss-studio-topbar-pill, .ss-zen-pill-group, .ss-zen-context-pill, .ss-fx-pill';
+
+function isNativeShell() {
+  return typeof window !== "undefined" && window.__SOUNDSCOPE_NATIVE__ === true;
+}
+
+function sendWindowIpc(msg) {
+  try {
+    if (typeof window.__SOUNDSCOPE_IPC__ === "function") {
+      return window.__SOUNDSCOPE_IPC__(msg);
+    }
+    if (window.ipc && typeof window.ipc.postMessage === "function") {
+      window.ipc.postMessage(String(msg));
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+function isWindowDragHit(e) {
+  if (!e || e.button !== 0) return false;
+  const target = e.target;
+  if (!target || typeof target.closest !== "function") return false;
+  if (target.closest(DRAG_IGNORE_SELECTOR)) return false;
+  if (target.closest('[data-window-drag="true"]')) return true;
+  // Seamless continuation across the 52px glass spacer above the open right drawer
+  const drawer = target.closest("#ssDrawer");
+  if (drawer && e.clientY >= 0 && e.clientY < 52) return true;
+  return false;
+}
+
+function mountNativeWindowChrome(topbarEl) {
+  if (!isNativeShell()) return;
+  document.documentElement.dataset.native = "true";
+  if (topbarEl) {
+    topbarEl.dataset.windowDrag = "true";
+  }
+
+  let controlsEl = document.getElementById("ssWinControls");
+  if (!controlsEl) {
+    controlsEl = document.createElement("div");
+    controlsEl.id = "ssWinControls";
+    controlsEl.className = "ss-win-controls";
+    controlsEl.setAttribute("data-window-drag-ignore", "true");
+    controlsEl.innerHTML = `
+      <button type="button" class="ss-win-btn" data-win-action="minimize" title="${escapeHtml(tr("win_minimize", "Minimize"))}" aria-label="${escapeHtml(tr("win_minimize", "Minimize"))}">${WIN_ICON_MIN}</button>
+      <button type="button" class="ss-win-btn" data-win-action="maximize" title="${escapeHtml(tr("win_maximize", "Maximize"))}" aria-label="${escapeHtml(tr("win_maximize", "Maximize"))}">${WIN_ICON_MAX}</button>
+      <button type="button" class="ss-win-btn ss-win-btn--close" data-win-action="close" title="${escapeHtml(tr("win_close", "Close"))}" aria-label="${escapeHtml(tr("win_close", "Close"))}">${WIN_ICON_CLOSE}</button>
+    `;
+    document.body.appendChild(controlsEl);
+
+    controlsEl.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-win-action]");
+      if (!btn) return;
+      const act = btn.dataset.winAction;
+      if (act === "minimize") sendWindowIpc("window:minimize");
+      else if (act === "maximize") sendWindowIpc("window:toggle_maximize");
+      else if (act === "close") sendWindowIpc("window:close");
+    });
+
+    const syncMaxBtn = (isMaximized) => {
+      const maxBtn = controlsEl.querySelector('[data-win-action="maximize"]');
+      if (!maxBtn) return;
+      const label = isMaximized ? tr("win_restore", "Restore") : tr("win_maximize", "Maximize");
+      maxBtn.innerHTML = isMaximized ? WIN_ICON_RESTORE : WIN_ICON_MAX;
+      maxBtn.title = label;
+      maxBtn.setAttribute("aria-label", label);
+    };
+
+    const syncLabels = () => {
+      const minBtn = controlsEl.querySelector('[data-win-action="minimize"]');
+      const closeBtn = controlsEl.querySelector('[data-win-action="close"]');
+      if (minBtn) {
+        const l = tr("win_minimize", "Minimize");
+        minBtn.title = l;
+        minBtn.setAttribute("aria-label", l);
+      }
+      if (closeBtn) {
+        const l = tr("win_close", "Close");
+        closeBtn.title = l;
+        closeBtn.setAttribute("aria-label", l);
+      }
+      syncMaxBtn(Boolean(window.__SOUNDSCOPE_MAXIMIZED__));
+    };
+
+    window.addEventListener("ss-window-state", (e) => {
+      syncMaxBtn(Boolean(e?.detail?.isMaximized));
+    });
+    store.on("i18n:changed", syncLabels);
+    syncMaxBtn(Boolean(window.__SOUNDSCOPE_MAXIMIZED__));
+    sendWindowIpc("window:query_state");
+
+    let lastNativeTheme = "";
+    const syncNativeTheme = (theme) => {
+      const next = theme || "obsidian";
+      if (next !== lastNativeTheme) {
+        lastNativeTheme = next;
+        sendWindowIpc(`theme:${next}`);
+      }
+    };
+    syncNativeTheme(store.getState().ui?.theme);
+    store.subscribe((state, _prev, changedKeys) => {
+      if (changedKeys.includes("ui")) {
+        syncNativeTheme(state.ui?.theme);
+      }
+    });
+
+    let lastMaxToggleAt = 0;
+    const toggleMaxGuarded = () => {
+      const now = Date.now();
+      if (now - lastMaxToggleAt < 350) return;
+      lastMaxToggleAt = now;
+      sendWindowIpc("window:toggle_maximize");
+    };
+
+    document.addEventListener("mousedown", (e) => {
+      if (!isWindowDragHit(e)) return;
+      if (e.detail === 2) {
+        e.preventDefault();
+        toggleMaxGuarded();
+        return;
+      }
+      if (e.detail > 2) return;
+      e.preventDefault();
+      sendWindowIpc("window:drag");
+    });
+
+    document.addEventListener("dblclick", (e) => {
+      if (!isWindowDragHit(e)) return;
+      e.preventDefault();
+      toggleMaxGuarded();
+    });
+  }
+}
+
 function tr(key, fallback, params) {
   const val = t(key, params);
   return val && val !== key ? val : fallback;
@@ -354,7 +495,7 @@ export function initSidebar(railEl, topbarEl) {
 
     railEl.innerHTML = `
       <div class="ss-rail-header">
-        <div class="ss-rail-brand-row">
+        <div class="ss-rail-brand-row" data-window-drag="true">
           <button type="button" class="ss-brand" data-action="go-home" title="SoundScope">
             <span class="ss-brand-emblem">${BRAND_SVG}</span>
             <span class="ss-brand-wordmark">SoundScope</span>
@@ -595,6 +736,19 @@ export function initSidebar(railEl, topbarEl) {
     }
   });
 
+  // --- Right-Click Context Menu on Sidebar Playlists ---
+  railEl.addEventListener("contextmenu", (e) => {
+    const plBtn = e.target.closest("[data-playlist-id]");
+    if (!plBtn) return;
+    e.preventDefault();
+    store.emit("contextMenu:open", {
+      type: "playlist",
+      playlistId: Number(plBtn.dataset.playlistId),
+      x: e.clientX,
+      y: e.clientY,
+    });
+  });
+
   // --- Event Delegation: Topbar ---
   topbarEl.addEventListener("click", (e) => {
     const drawerBtn = e.target.closest("[data-drawer-toggle]");
@@ -630,6 +784,8 @@ export function initSidebar(railEl, topbarEl) {
     renderRail(state);
     renderTopbar(state);
   });
+
+  mountNativeWindowChrome(topbarEl);
 
   const initial = store.getState();
   renderRail(initial);

@@ -286,6 +286,100 @@ a:hover {
 }
 
 /* ==========================================================================
+   Native Frameless Desktop Shell (WebView2 / tao + wry)
+   Active ONLY when window.__SOUNDSCOPE_NATIVE__ === true (html[data-native])
+   ========================================================================== */
+html[data-native="true"] [data-window-drag="true"] {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html[data-native="true"] .ss-app[data-drawer="closed"] .ss-topbar {
+  padding-right: 148px;
+}
+
+@media (min-width: 1280px) {
+  html[data-native="true"] .ss-app[data-drawer]:not([data-drawer="closed"]) .ss-drawer {
+    position: relative;
+  }
+}
+
+html[data-native="true"] .ss-app[data-drawer]:not([data-drawer="closed"]) .ss-drawer {
+  padding-top: var(--topbar-h);
+}
+
+html[data-native="true"] .ss-app[data-drawer]:not([data-drawer="closed"]) .ss-drawer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--topbar-h);
+  background: var(--bg-glass);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-bottom: 1px solid var(--border-subtle);
+  z-index: 2;
+  pointer-events: auto;
+}
+
+.ss-win-controls {
+  position: fixed;
+  top: 0;
+  right: 0;
+  height: var(--topbar-h);
+  display: inline-flex;
+  align-items: stretch;
+  z-index: calc(var(--z-zen) + 5);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ss-win-btn {
+  width: 46px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  transition: background var(--t-fast) ease, color var(--t-fast) ease;
+}
+
+.ss-win-btn svg {
+  width: 11px;
+  height: 11px;
+  display: block;
+}
+
+.ss-win-btn:hover {
+  background: var(--bg-active);
+  color: var(--ink-primary);
+}
+
+.ss-win-btn:active {
+  background: var(--border-default);
+}
+
+.ss-win-btn--close:hover {
+  background: #E81123;
+  color: #FFFFFF;
+}
+
+.ss-win-btn--close:active {
+  background: #C50F1F;
+  color: #FFFFFF;
+}
+
+.ss-win-btn:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* ==========================================================================
    Cover Art Primitive (Zero Broken-Image Guarantee)
    ========================================================================== */
 .ss-cover {
