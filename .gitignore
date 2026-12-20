@@ -114,6 +114,10 @@ android/.idea/
 *.aab
 *.ap_
 *.dex
+*.jks
+*.keystore
+*.p12
+*.pfx
 
 # ClickUp Integration Scripts & Tooling
 scripts/*

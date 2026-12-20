@@ -4,14 +4,14 @@ SoundScope is a local desktop and Android music player and AI metadata studio fo
 
 ## Features
 
-- Scans MP3, FLAC, M4A, MP4, and OGG files recursively into a local SQLite database (`data/music_catalog.db`).
+- Scans MP3, FLAC, M4A, MP4, AAC, OGG, OPUS, WAV, and WEBM files recursively into a local SQLite database (`data/music_catalog.db`).
 - 3-tier genre taxonomy (`parent_genre` -> `genre` -> `sub_genre`) with BPM-validated tempo normalization and multi-style mood inference.
 - Batch AI tagging via the Gemini API with automatic model cascade fallback (`gemini-3.5-flash-lite`, `gemini-2.5-flash`, etc.).
 - Radio engine with Genre Affinity Matrix, `Cohesive` / `Balanced` / `Cross-Genre` modes, family-aware continuous Era Decay (`Auto` / `Strict` / `All`), confidence-aware weighting, and artist-diversity spacing.
 - Smart Mixes using scored thresholds, track caps (30-50 tracks), and era-aware splitting for era-sensitive genres while keeping era-tolerant genres blended.
 - Multi-provider online time-synced lyrics (`LRCLIB`, `NetEase`, `KuGou`, and `Lyrics.ovh` plain fallback) with duration-delta candidate ranking, candidate picker, and `±ms` offset nudging.
 - Native Android companion app (`android/`) with parity for taxonomy, Radio/Smart Mixes, metadata JSON sync (preserved across rescans), and online synced lyrics.
-- Dual tag writing via `lofty`: updates standard tags while optionally writing custom `TXXX` frames for tools like Foobar2000 or MusicBee.
+- Dual tag writing via `lofty`: updates standard tags and `TBPM` (when tempo contains digits), while optionally writing custom comment frames (`COMM` with descriptions) for tools like Foobar2000 or MusicBee.
 
 ## Build & Setup (Desktop)
 
@@ -50,9 +50,9 @@ On Windows, launch SoundScope silently (starts `target\release\soundscope.exe` a
 # Build-if-missing launcher
 .\run_rust.bat
 
-# Direct binary flags
+# Direct binary flags (bare soundscope.exe already opens the app window)
 .\target\release\soundscope.exe --server --port 8765
-.\target\release\soundscope.exe --app
+.\target\release\soundscope.exe --server --app
 ```
 
 Open `http://127.0.0.1:8765`, pick your music folder, and scan your library.
@@ -84,11 +84,11 @@ Electronic
     └── Acid Techno
 ```
 
-By default, SoundScope writes standard genre and release year frames using `lofty` while leaving unrelated tags like artist, album, and embedded cover art intact. When custom frames are enabled in settings, it also writes custom fields such as `TXXX:PARENT_GENRE`, `TXXX:GENRE`, `TXXX:SUBGENRE`, `TXXX:DECADE`, and `TBPM`.
+By default, SoundScope writes standard title, artist, album, genre, and release year frames (plus `TBPM` when tempo includes a BPM value) using `lofty` while leaving embedded cover art intact. When custom frames are enabled in settings, it also writes custom comment frames (`COMM` with descriptions) for `PARENT_GENRE`, `GENRE`, `SUBGENRE`, `DECADE`, `TEMPO`, `PACE`, and `AI_NOTES`.
 
 ## Privacy
 
-Your music files stay on your machine. Your API key stays in your local `.env` or `data/settings.json` (both gitignored) and is never sent anywhere except Google's API endpoints.
+Your music files stay on your machine. Your Gemini API key stays in your local `.env` or `data/settings.json` (both gitignored) and is never sent anywhere except Google's Gemini API endpoints. When you search for online lyrics, only the track query metadata (title, artist, album, duration) is sent over HTTPS to the selected lyrics provider (`LRCLIB`, `NetEase`, `KuGou`, or `Lyrics.ovh`).
 
 ## License
 

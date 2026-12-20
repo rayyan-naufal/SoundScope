@@ -12,7 +12,9 @@ if exist "target\release\soundscope.exe" (
     if %ERRORLEVEL% equ 0 (
         "target\release\soundscope.exe" %*
     ) else (
+        set "BUILD_ERR=%ERRORLEVEL%"
         echo [SoundScope] Build failed.
         pause
+        exit /b %BUILD_ERR%
     )
 )
