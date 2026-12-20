@@ -161,6 +161,7 @@ class OnlineLyricsClient(
     }
 
     private fun searchLrclib(query: String, trackDurationSec: Double?): List<LyricsCandidate> {
+        if (query.isBlank()) return emptyList()
         val encoded = URLEncoder.encode(query, "UTF-8")
         val body = executeHttpGet(
             urlStr = "https://lrclib.net/api/search?q=$encoded",
@@ -195,6 +196,7 @@ class OnlineLyricsClient(
     }
 
     private fun searchNetease(query: String, trackDurationSec: Double?): List<LyricsCandidate> {
+        if (query.isBlank()) return emptyList()
         val form = "s=${URLEncoder.encode(query, "UTF-8")}&type=1&limit=10"
         val body = executeHttpPostForm(
             urlStr = "https://music.163.com/api/cloudsearch/pc",
@@ -254,6 +256,7 @@ class OnlineLyricsClient(
     ): List<LyricsCandidate> {
         val keyword = customQuery?.trim()?.takeIf { it.isNotEmpty() }
             ?: if (artist.isNotEmpty() && title.isNotEmpty()) "$artist - $title" else "$artist$title"
+        if (keyword.isBlank()) return emptyList()
         val durMs = trackDurationSec
             ?.takeIf { it.isFinite() && it > 0.0 }
             ?.let { (it * 1000.0).roundToLong() }
@@ -282,6 +285,7 @@ class OnlineLyricsClient(
         trackDurationSec: Double?
     ): Pair<String, String> {
         val targetCid = candidateId ?: run {
+            if (cleanArtist.isBlank() && cleanTitle.isBlank()) return "" to ""
             val ranked = rankCandidates(
                 searchKugou(cleanArtist, cleanTitle, null, trackDurationSec),
                 trackDurationSec,
@@ -541,6 +545,7 @@ class OnlineLyricsClient(
         ): List<LyricsCandidate> {
             val targetHasVariant = RE_VARIANT_NOISE.containsMatchIn(targetTitle)
             return candidates
+                .distinctBy { "${it.provider.id}:${it.candidateId}" }
                 .map { c -> c.copy(durationDeltaSec = signedDelta(c.durationSec, trackDurationSec)) }
                 .sortedWith(
                     compareBy<LyricsCandidate>(
@@ -715,7 +720,7 @@ class OnlineLyricsClient(
             val root = JSONObject(jsonStr)
             val raw = root.optNonNullString("lyrics")
             if (raw.isBlank()) return null
-            return raw.replace("\r\n", "\n").trim().takeIf { it.isNotEmpty() }
+            return raw.replace("\r\n", "\n").replace('\r', '\n').trim().takeIf { it.isNotEmpty() }
         }
     }
 }

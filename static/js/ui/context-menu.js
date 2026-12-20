@@ -877,10 +877,12 @@ export function initContextMenu(rootEl) {
   document.addEventListener('keydown', (e) => {
     if (rootEl.hidden) return;
     if (e.key === 'Escape') {
-      e.stopPropagation();
+      e.preventDefault();
+      e.stopImmediatePropagation();
       closeContextMenu();
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
+      e.stopImmediatePropagation();
       const items = [...rootEl.querySelectorAll('.ss-ctx-item:not([hidden]):not(:disabled), .ss-ctx-subitem')]
         .filter(el => el.offsetParent !== null);
       if (!items.length) return;

@@ -123,6 +123,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun toggleLike(track: TrackEntity, isLiked: Boolean) {
+        playerManager.updateTrackLiked(track.id, isLiked)
         viewModelScope.launch {
             repository.toggleTrackLike(track.id, isLiked)
         }

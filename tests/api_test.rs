@@ -176,6 +176,25 @@ async fn test_api_playlists_and_reorder() {
     assert_eq!(reordered["playlist"]["tracks"][0]["id"], id2);
     assert_eq!(reordered["playlist"]["tracks"][1]["id"], 1);
 
+    // Export M3U for playlist with quotes / non-ASCII name must not panic
+    let req = Request::builder()
+        .method("PUT")
+        .uri(format!("/api/playlists/{}", pid))
+        .header("content-type", "application/json")
+        .body(Body::from(json!({ "name": "My \"Best\" 日本語 Mix" }).to_string()))
+        .unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::OK);
+
+    let req = Request::builder()
+        .uri(format!("/api/playlists/{}/export-m3u", pid))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let disp = resp.headers().get("content-disposition").unwrap().to_str().unwrap();
+    assert!(disp.starts_with("attachment; filename=\"") && disp.ends_with(".m3u\""));
+    assert!(!disp.contains("日本語"));
+
     let _ = fs::remove_file(&temp_db);
 }
 

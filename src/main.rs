@@ -20,7 +20,7 @@ const MAX_LOG_BYTES: u64 = 1_048_576; // 1 MiB cap before truncating on startup
 
 fn find_available_port(preferred: u16, max_tries: u16) -> Option<u16> {
     for offset in 0..max_tries {
-        let p = preferred + offset;
+        let p = preferred.checked_add(offset)?;
         if let Ok(listener) = TcpListener::bind(("127.0.0.1", p)) {
             drop(listener);
             return Some(p);
@@ -93,21 +93,30 @@ fn checkpoint_wal(pool: &DbPool) {
 
 #[cfg(not(feature = "desktop"))]
 fn open_browser_fallback(url: &str) {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://"))
+        || trimmed.chars().any(|c| c.is_control())
+    {
+        warn!("Blocked opening invalid external URL: {}", trimmed);
+        return;
+    }
+
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new("cmd")
-            .args(["/C", "start", "", url])
+        // Use rundll32 url.dll,FileProtocolHandler to avoid cmd.exe parsing '&', '^', '%' in URLs.
+        let _ = std::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", trimmed])
             .creation_flags(0x0800_0000)
             .spawn();
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = std::process::Command::new("open").arg(url).spawn();
+        let _ = std::process::Command::new("open").arg(trimmed).spawn();
     }
     #[cfg(target_os = "linux")]
     {
-        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+        let _ = std::process::Command::new("xdg-open").arg(trimmed).spawn();
     }
 }
 

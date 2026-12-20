@@ -20,12 +20,26 @@ pub fn browse_folder(initial_dir: Option<&str>) -> Option<String> {
         let escaped_init = init.replace('\'', "''");
         let ps_script = format!(
             "Add-Type -AssemblyName System.Windows.Forms; \
+             $owner = New-Object System.Windows.Forms.Form; \
+             $owner.TopMost = $true; \
+             $owner.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual; \
+             $owner.Location = New-Object System.Drawing.Point(-32000, -32000); \
+             $owner.Size = New-Object System.Drawing.Size(1, 1); \
+             $owner.ShowInTaskbar = $false; \
              $dlg = New-Object System.Windows.Forms.FolderBrowserDialog; \
              $dlg.Description = 'Pilih Folder Musik (SoundScope)'; \
-             if (Test-Path '{0}') {{ $dlg.SelectedPath = '{0}' }}; \
-             if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ \
-                 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
-                 Write-Output $dlg.SelectedPath \
+             if (Test-Path -LiteralPath '{0}') {{ $dlg.SelectedPath = '{0}' }}; \
+             try {{ \
+                 $owner.Show(); \
+                 $owner.Activate(); \
+                 if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {{ \
+                     [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
+                     Write-Output $dlg.SelectedPath \
+                 }} \
+             }} finally {{ \
+                 $dlg.Dispose(); \
+                 $owner.Close(); \
+                 $owner.Dispose() \
              }}",
             escaped_init
         );

@@ -1974,15 +1974,35 @@ async fn export_playlist_m3u_handler(
 
     match export_playlist_m3u(&state.pool, playlist_id) {
         Ok(m3u) => {
-            let filename = format!("{}.m3u", playlist.name.replace(' ', "_"));
+            let safe_stem: String = playlist
+                .name
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            let trimmed_stem = safe_stem.trim_matches('_');
+            let filename = if trimmed_stem.is_empty() {
+                format!("playlist_{}.m3u", playlist_id)
+            } else {
+                format!("{}.m3u", trimmed_stem)
+            };
             let mut headers = HeaderMap::new();
             headers.insert(CONTENT_TYPE, "audio/x-mpegurl".parse().unwrap());
-            headers.insert(
-                CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{}\"", filename)
-                    .parse()
-                    .unwrap(),
-            );
+            if let Ok(val) = format!("attachment; filename=\"{}\"", filename).parse() {
+                headers.insert(CONTENT_DISPOSITION, val);
+            } else {
+                headers.insert(
+                    CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"playlist_{}.m3u\"", playlist_id)
+                        .parse()
+                        .unwrap(),
+                );
+            }
             (StatusCode::OK, headers, Body::from(m3u)).into_response()
         }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),

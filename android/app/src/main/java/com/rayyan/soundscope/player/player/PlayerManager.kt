@@ -373,6 +373,30 @@ class PlayerManager(private val context: Context) {
         }
     }
 
+    fun updateTrackLiked(trackId: Long, isLiked: Boolean) {
+        var changed = false
+        for (i in queueTracks.indices) {
+            if (queueTracks[i].id == trackId && queueTracks[i].isLiked != isLiked) {
+                queueTracks[i] = queueTracks[i].copy(isLiked = isLiked)
+                changed = true
+            }
+        }
+        val cur = _playerState.value
+        val curMatches = cur.currentTrack?.id == trackId && cur.currentTrack.isLiked != isLiked
+        if (changed || curMatches) {
+            _playerState.update { state ->
+                state.copy(
+                    queue = if (changed) queueTracks.toList() else state.queue,
+                    currentTrack = if (state.currentTrack?.id == trackId) {
+                        state.currentTrack.copy(isLiked = isLiked)
+                    } else {
+                        state.currentTrack
+                    }
+                )
+            }
+        }
+    }
+
     fun release() {
         stopProgressTracker()
         controllerFuture?.let { MediaController.releaseFuture(it) }
@@ -389,6 +413,11 @@ class PlayerManager(private val context: Context) {
                 INSTANCE = instance
                 instance
             }
+        }
+
+        /** Updates the in-memory queue/currentTrack like state if PlayerManager is initialized. */
+        fun syncTrackLiked(trackId: Long, isLiked: Boolean) {
+            INSTANCE?.updateTrackLiked(trackId, isLiked)
         }
     }
 }

@@ -10,6 +10,7 @@ import com.rayyan.soundscope.player.data.scanner.LocalAudioScanner
 import com.rayyan.soundscope.player.data.scanner.ScanProgress
 import com.rayyan.soundscope.player.data.sync.MetadataSyncManager
 import com.rayyan.soundscope.player.data.taxonomy.GenreTaxonomy
+import com.rayyan.soundscope.player.player.PlayerManager
 import android.net.Uri
 import java.io.InputStream
 import java.io.OutputStream
@@ -251,6 +252,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleLike(track: TrackEntity, isLiked: Boolean) {
+        PlayerManager.syncTrackLiked(track.id, isLiked)
         viewModelScope.launch {
             repository.toggleTrackLike(track.id, isLiked)
         }

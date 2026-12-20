@@ -115,8 +115,20 @@ class LrcParserAndLyricsClientTest {
         assertEquals("Singer", kgCands[0].artist)
         assertEquals(0.4, kgCands[0].durationDeltaSec!!, 1e-6)
 
-        val ovh = OnlineLyricsClient.parseLyricsOvhJson("""{"lyrics":"Line A\r\nLine B\r\n"}""")
-        assertEquals("Line A\nLine B", ovh)
+        val ovh = OnlineLyricsClient.parseLyricsOvhJson("""{"lyrics":"Line A\r\nLine B\rLine C\r\n"}""")
+        assertEquals("Line A\nLine B\nLine C", ovh)
+    }
+
+    @Test
+    fun onlineLyricsClient_rankCandidatesDeduplicatesIds() {
+        val cands = listOf(
+            LyricsCandidate(LyricsProvider.KUGOU, "99:KEY", "Song", "Artist", null, 200.0, null, true, "first"),
+            LyricsCandidate(LyricsProvider.KUGOU, "99:KEY", "Song (Dup)", "Artist", null, 205.0, null, true, "dup"),
+            LyricsCandidate(LyricsProvider.KUGOU, "100:KEY", "Song 2", "Artist", null, 200.0, null, true, "second")
+        )
+        val ranked = OnlineLyricsClient.rankCandidates(cands, 200.0, "Song")
+        assertEquals(listOf("99:KEY", "100:KEY"), ranked.map { it.candidateId })
+        assertEquals("first", ranked.first().preview)
     }
 
     @Test

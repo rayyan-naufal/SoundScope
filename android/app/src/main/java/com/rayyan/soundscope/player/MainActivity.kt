@@ -30,10 +30,19 @@ class MainActivity : ComponentActivity() {
 
     private var hasStoragePermission by mutableStateOf(false)
 
+    private fun requiredAudioPermission(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        val granted = permissions.values.any { it }
+        val audioPerm = requiredAudioPermission()
+        val granted = permissions[audioPerm] == true ||
+            ContextCompat.checkSelfPermission(this, audioPerm) == PackageManager.PERMISSION_GRANTED
         hasStoragePermission = granted
         if (granted) {
             libraryViewModel.startAudioScan()
