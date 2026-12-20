@@ -106,4 +106,20 @@ fun TempoBadge(
     )
 }
 
+@Composable
+fun MoodBadge(
+    mood: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
+    GenreBadge(
+        text = "✨ $mood",
+        modifier = modifier,
+        backgroundColor = Color(0x26A855F7),
+        borderColor = Color(0x59A855F7),
+        textColor = Color(0xFFD8B4FE),
+        onClick = onClick
+    )
+}
+
 private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)

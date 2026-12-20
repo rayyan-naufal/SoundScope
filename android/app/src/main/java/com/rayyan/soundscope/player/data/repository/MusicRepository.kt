@@ -98,25 +98,41 @@ class MusicRepository(
     fun scanAndSyncTracks(): Flow<ScanProgress> = flow {
         scanner.scanDeviceAudio { batch ->
             withContext(Dispatchers.IO) {
-                val toInsert = batch.map { scanned ->
+                val toInsert = mutableListOf<TrackEntity>()
+                val toUpdate = mutableListOf<TrackEntity>()
+                for (scanned in batch) {
                     val existing = trackDao.getTrackByPath(scanned.filePath)
                     if (existing != null) {
-                        // Preserve user favorite state
-                        scanned.copy(id = existing.id, isLiked = existing.isLiked)
+                        // Use UPDATE (never REPLACE) so ON DELETE CASCADE won't wipe playlists,
+                        // and preserve imported/AI metadata and lyrics settings.
+                        toUpdate.add(mergeScannedWithExisting(scanned, existing))
                     } else {
-                        scanned
+                        toInsert.add(scanned)
                     }
                 }
-                trackDao.insertAll(toInsert)
+                if (toUpdate.isNotEmpty()) {
+                    trackDao.updateAll(toUpdate)
+                }
+                if (toInsert.isNotEmpty()) {
+                    trackDao.insertAll(toInsert)
+                }
             }
         }.collect { progress ->
             emit(progress)
         }
     }.flowOn(Dispatchers.IO)
 
-    // --- Favorites Toggle ---
+    // --- Favorites & Lyrics Metadata ---
     suspend fun toggleTrackLike(trackId: Long, isLiked: Boolean) = withContext(Dispatchers.IO) {
         trackDao.setLiked(trackId, isLiked)
+    }
+
+    suspend fun updateLyricsOffset(trackId: Long, offsetMs: Int) = withContext(Dispatchers.IO) {
+        trackDao.updateLyricsOffset(trackId, offsetMs.coerceIn(-30_000, 30_000))
+    }
+
+    suspend fun updateHasLyrics(trackId: Long, hasLyrics: Boolean) = withContext(Dispatchers.IO) {
+        trackDao.updateHasLyrics(trackId, hasLyrics)
     }
 
     // --- Playlists Management ---
@@ -181,5 +197,31 @@ class MusicRepository(
     suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: Long) = withContext(Dispatchers.IO) {
         playlistDao.removeTrackFromPlaylist(playlistId, trackId)
         playlistDao.updateTimestamp(playlistId)
+    }
+
+    companion object {
+        /**
+         * Preserves imported/AI-tagged metadata, user likes, lyrics state, and dateAdded
+         * across local audio rescans while still updating fresh MediaStore fields.
+         */
+        fun mergeScannedWithExisting(scanned: TrackEntity, existing: TrackEntity): TrackEntity {
+            return scanned.copy(
+                id = existing.id,
+                releaseYear = existing.releaseYear ?: scanned.releaseYear,
+                decade = existing.decade?.takeIf { it.isNotBlank() } ?: scanned.decade,
+                parentGenre = existing.parentGenre?.takeIf { it.isNotBlank() } ?: scanned.parentGenre,
+                genre = existing.genre?.takeIf { it.isNotBlank() } ?: scanned.genre,
+                subGenre = existing.subGenre?.takeIf { it.isNotBlank() } ?: scanned.subGenre,
+                styles = existing.styles?.takeIf { it.isNotBlank() } ?: scanned.styles,
+                mood = existing.mood?.takeIf { it.isNotBlank() } ?: scanned.mood,
+                tags = existing.tags?.takeIf { it.isNotBlank() } ?: scanned.tags,
+                tempo = existing.tempo?.takeIf { it.isNotBlank() } ?: scanned.tempo,
+                isLiked = existing.isLiked,
+                isAiTagged = existing.isAiTagged,
+                hasLyrics = existing.hasLyrics || scanned.hasLyrics,
+                lyricsOffsetMs = existing.lyricsOffsetMs,
+                dateAdded = existing.dateAdded
+            )
+        }
     }
 }

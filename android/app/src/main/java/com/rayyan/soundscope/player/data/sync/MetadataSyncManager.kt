@@ -56,7 +56,8 @@ class MetadataSyncManager(
         var tags: String? = null,
         var tempo: String? = null,
         var durationMs: Long = 0L,
-        var isLiked: Boolean? = null
+        var isLiked: Boolean? = null,
+        var isAiTagged: Boolean? = null
     )
 
     /**
@@ -137,16 +138,17 @@ class MetadataSyncManager(
                             }.takeIf { it.isNotEmpty() }?.joinToString(", ")
 
                             val updatedTrack = matchedTrack.copy(
-                                parentGenre = item.parentGenre ?: matchedTrack.parentGenre,
-                                genre = item.genre ?: matchedTrack.genre,
-                                subGenre = item.subGenre ?: matchedTrack.subGenre,
-                                styles = resolvedStyles ?: matchedTrack.styles,
-                                mood = item.mood ?: matchedTrack.mood,
-                                tags = item.tags ?: matchedTrack.tags,
-                                decade = item.decade ?: matchedTrack.decade,
-                                releaseYear = item.releaseYear ?: matchedTrack.releaseYear,
-                                tempo = item.tempo ?: matchedTrack.tempo,
-                                isLiked = updatedLiked
+                                parentGenre = item.parentGenre?.takeIf { it.isNotBlank() } ?: matchedTrack.parentGenre,
+                                genre = item.genre?.takeIf { it.isNotBlank() } ?: matchedTrack.genre,
+                                subGenre = item.subGenre?.takeIf { it.isNotBlank() } ?: matchedTrack.subGenre,
+                                styles = resolvedStyles?.takeIf { it.isNotBlank() } ?: matchedTrack.styles,
+                                mood = item.mood?.takeIf { it.isNotBlank() } ?: matchedTrack.mood,
+                                tags = item.tags?.takeIf { it.isNotBlank() } ?: matchedTrack.tags,
+                                decade = item.decade?.takeIf { it.isNotBlank() } ?: matchedTrack.decade,
+                                releaseYear = item.releaseYear?.takeIf { it in 1900..2100 } ?: matchedTrack.releaseYear,
+                                tempo = item.tempo?.takeIf { it.isNotBlank() } ?: matchedTrack.tempo,
+                                isLiked = updatedLiked,
+                                isAiTagged = item.isAiTagged ?: matchedTrack.isAiTagged
                             )
 
                             tracksToUpdate.add(updatedTrack)
@@ -304,6 +306,7 @@ class MetadataSyncManager(
                 "tempo" -> item.tempo = readStringSafe(reader)
                 "duration_ms", "durationMs" -> item.durationMs = readLongSafe(reader)
                 "is_liked", "isLiked", "liked" -> item.isLiked = readBooleanSafe(reader)
+                "ai_tagged", "aiTagged", "is_ai_tagged", "isAiTagged" -> item.isAiTagged = readBooleanSafe(reader)
                 else -> reader.skipValue()
             }
         }

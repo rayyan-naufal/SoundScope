@@ -1,11 +1,11 @@
 {
   "name": "SoundScope",
   "short_name": "SoundScope",
-  "description": "AI-Powered Hierarchical Music Tagger & Explorer",
+  "description": "Audiophile Local Music Player, Sonic Atlas & AI Metadata Studio",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#101114",
-  "theme_color": "#101114",
+  "background_color": "#0A0908",
+  "theme_color": "#0A0908",
   "icons": [
     {
       "src": "/icon-192x192.png",

@@ -1,0 +1,1907 @@
+/* ==========================================================================
+   SoundScope v3 "Obsidian Reference" — Studio Mode & AI Tagger Stylesheet
+   Scope: #ssStudioRoot (.ss-studio-*), Studio Modals (.ss-st-modal*),
+          Minimized Batch Pill (.ss-batch-pill)
+   ========================================================================== */
+
+.ss-studio-root {
+  display: flex;
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+}
+
+.ss-studio-root[hidden] {
+  display: none !important;
+}
+
+.ss-studio-shell {
+  display: flex;
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  position: relative;
+}
+
+/* ==========================================================================
+   STUDIO LEFT SUB-RAIL (236px collapsible facet & library sidebar)
+   ========================================================================== */
+.ss-studio-rail {
+  width: 236px;
+  min-width: 236px;
+  max-width: 236px;
+  background: var(--bg-rail);
+  border-right: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 12px 10px 20px;
+  gap: 14px;
+  flex-shrink: 0;
+  transition:
+    width var(--t-med) var(--ease-expo),
+    min-width var(--t-med) var(--ease-expo),
+    max-width var(--t-med) var(--ease-expo),
+    padding var(--t-med) var(--ease-expo),
+    opacity var(--t-fast) ease;
+}
+
+.ss-studio-rail.is-collapsed {
+  width: 0;
+  min-width: 0;
+  max-width: 0;
+  padding-left: 0;
+  padding-right: 0;
+  border-right-color: transparent;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* Active Library Profile Card */
+.ss-studio-lib-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-md);
+  box-shadow: var(--specular-top);
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ss-studio-lib-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ss-studio-lib-identity {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ss-studio-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-pill);
+  background: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.ss-studio-dot.is-online {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px rgba(63, 185, 120, 0.16);
+}
+
+.ss-studio-dot.is-offline {
+  background: var(--rose);
+  box-shadow: 0 0 0 3px rgba(232, 93, 117, 0.16);
+}
+
+.ss-studio-dot.is-warn {
+  background: var(--warn);
+}
+
+.ss-studio-lib-name {
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ss-studio-lib-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  color: var(--ink-secondary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  padding: 2px 6px;
+  border-radius: var(--r-pill);
+  flex-shrink: 0;
+}
+
+.ss-studio-lib-path {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 4px 7px;
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-xs);
+}
+
+.ss-studio-lib-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.ss-studio-lib-actions .ss-st-btn {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ss-studio-lib-actions .ss-st-btn > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Facet Sections */
+.ss-studio-facet {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ss-studio-facet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px;
+  gap: 6px;
+}
+
+.ss-studio-facet-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-tertiary);
+  cursor: pointer;
+}
+
+.ss-studio-facet-title:hover {
+  color: var(--ink-primary);
+}
+
+.ss-studio-facet-title svg {
+  width: 12px;
+  height: 12px;
+  transition: transform var(--t-fast) ease;
+}
+
+.ss-studio-facet.is-collapsed .ss-studio-facet-title svg {
+  transform: rotate(-90deg);
+}
+
+.ss-studio-facet.is-collapsed .ss-studio-facet-body {
+  display: none;
+}
+
+.ss-studio-facet-link {
+  background: transparent;
+  border: none;
+  color: var(--ink-tertiary);
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 2px 5px;
+  border-radius: var(--r-xs);
+  cursor: pointer;
+  transition: color var(--t-fast) ease, background var(--t-fast) ease;
+}
+
+.ss-studio-facet-link:hover {
+  color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.ss-studio-facet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ss-studio-facet-scroll {
+  max-height: 210px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.ss-studio-facet-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 29px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  border: none;
+  border-left: 2px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--t-fast) ease, color var(--t-fast) ease, border-color var(--t-fast) ease;
+}
+
+.ss-studio-facet-btn:hover {
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+}
+
+.ss-studio-facet-btn.is-active {
+  background: var(--bg-active);
+  color: var(--accent);
+  border-left-color: var(--accent);
+  font-weight: 600;
+}
+
+.ss-studio-facet-btn.is-warn-item {
+  color: var(--warn);
+}
+
+.ss-studio-facet-btn.is-warn-item.is-active {
+  border-left-color: var(--warn);
+}
+
+.ss-studio-facet-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ss-studio-facet-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--ink-tertiary);
+  flex-shrink: 0;
+}
+
+.ss-studio-facet-btn.is-active .ss-studio-facet-count {
+  color: var(--accent);
+}
+
+.ss-studio-backfill-btn {
+  margin-top: 4px;
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(224, 168, 59, 0.35);
+  background: rgba(224, 168, 59, 0.1);
+  color: var(--warn);
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background var(--t-fast) ease, border-color var(--t-fast) ease;
+}
+
+.ss-studio-backfill-btn:hover:not(:disabled) {
+  background: rgba(224, 168, 59, 0.18);
+  border-color: var(--warn);
+}
+
+.ss-studio-backfill-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ss-studio-select-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 2px 0;
+}
+
+.ss-studio-select {
+  width: 100%;
+  height: 31px;
+  padding: 0 8px;
+  background: var(--bg-app);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-sm);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  outline: none;
+  cursor: pointer;
+  transition: border-color var(--t-fast) ease;
+}
+
+.ss-studio-select:focus {
+  border-color: var(--accent);
+}
+
+.ss-studio-toggle-box {
+  padding: 8px 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ss-studio-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-primary);
+  user-select: none;
+}
+
+.ss-studio-toggle-help {
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--ink-tertiary);
+  padding-left: 24px;
+}
+
+/* AI Engine Status Card */
+.ss-studio-ai-card {
+  margin-top: auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-md);
+  box-shadow: var(--specular-top);
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ss-studio-ai-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ss-studio-ai-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.ss-studio-ai-meta {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==========================================================================
+   STUDIO MAIN WORKSPACE
+   ========================================================================== */
+.ss-studio-main {
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-canvas);
+}
+
+/* Sticky Batch Toolbar (48px+) */
+.ss-studio-toolbar {
+  min-height: 48px;
+  padding: 8px 14px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  z-index: var(--z-sticky);
+}
+
+.ss-studio-tb-left,
+.ss-studio-tb-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.ss-studio-sel-pill {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.ss-studio-sel-pill.has-selection {
+  color: var(--accent);
+  background: var(--accent-dim);
+  border-color: var(--accent-ring);
+}
+
+.ss-studio-search {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 210px;
+  min-width: 140px;
+  height: 30px;
+  background: var(--bg-app);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-sm);
+  padding: 0 8px;
+  gap: 6px;
+  transition: border-color var(--t-fast) ease;
+}
+
+.ss-studio-search:focus-within {
+  border-color: var(--accent);
+}
+
+.ss-studio-search svg {
+  width: 13px;
+  height: 13px;
+  color: var(--ink-tertiary);
+  flex-shrink: 0;
+}
+
+.ss-studio-search input {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  outline: none;
+}
+
+.ss-studio-search input::placeholder {
+  color: var(--ink-muted);
+}
+
+.ss-studio-search-clear {
+  background: transparent;
+  border: none;
+  color: var(--ink-tertiary);
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ss-studio-search-clear:hover {
+  color: var(--ink-primary);
+}
+
+/* Studio Buttons */
+.ss-st-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-default);
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background var(--t-fast) ease,
+    border-color var(--t-fast) ease,
+    color var(--t-fast) ease,
+    transform var(--t-fast) ease;
+}
+
+.ss-st-btn svg {
+  width: 13.5px;
+  height: 13.5px;
+  flex-shrink: 0;
+}
+
+.ss-st-btn:hover:not(:disabled) {
+  background: var(--bg-active);
+  border-color: var(--border-strong);
+}
+
+.ss-st-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.ss-st-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.ss-st-btn--accent {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--ink-on-accent);
+  font-weight: 600;
+}
+
+.ss-st-btn--accent:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.ss-st-btn--ai {
+  background: rgba(129, 146, 248, 0.16);
+  border-color: rgba(129, 146, 248, 0.42);
+  color: var(--ai);
+  font-weight: 600;
+}
+
+.ss-st-btn--ai:hover:not(:disabled) {
+  background: rgba(129, 146, 248, 0.24);
+  border-color: var(--ai);
+}
+
+.ss-st-btn--danger {
+  background: rgba(232, 93, 117, 0.12);
+  border-color: rgba(232, 93, 117, 0.36);
+  color: var(--rose);
+}
+
+.ss-st-btn--danger:hover:not(:disabled) {
+  background: rgba(232, 93, 117, 0.22);
+  border-color: var(--rose);
+}
+
+.ss-st-btn--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-secondary);
+}
+
+.ss-st-btn--ghost:hover:not(:disabled) {
+  background: var(--bg-elevated);
+  border-color: var(--border-subtle);
+  color: var(--ink-primary);
+}
+
+.ss-st-btn--sm {
+  height: 27px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+.ss-st-btn--icon {
+  width: 30px;
+  padding: 0;
+}
+
+/* Inline Tagging Completion Progress Strip */
+.ss-studio-progress-strip {
+  height: 30px;
+  padding: 0 14px;
+  background: var(--bg-rail);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--ink-tertiary);
+}
+
+.ss-studio-progress-track {
+  flex: 1;
+  max-width: 280px;
+  height: 5px;
+  border-radius: var(--r-pill);
+  background: var(--bg-active);
+  overflow: hidden;
+  display: flex;
+}
+
+.ss-studio-progress-saved {
+  height: 100%;
+  background: var(--ok);
+  transition: width var(--t-med) var(--ease-expo);
+}
+
+.ss-studio-progress-analyzed {
+  height: 100%;
+  background: var(--warn);
+  transition: width var(--t-med) var(--ease-expo);
+}
+
+.ss-studio-progress-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ss-studio-progress-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ss-studio-progress-right {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom Checkbox */
+.ss-st-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  cursor: pointer;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.ss-st-check input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.ss-st-check-box {
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-app);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-on-accent);
+  transition: background var(--t-fast) ease, border-color var(--t-fast) ease;
+  pointer-events: none;
+}
+
+.ss-st-check:hover .ss-st-check-box {
+  border-color: var(--accent);
+}
+
+.ss-st-check input:checked + .ss-st-check-box,
+.ss-st-check input:indeterminate + .ss-st-check-box {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.ss-st-check-box svg {
+  width: 10px;
+  height: 10px;
+  opacity: 0;
+  stroke-width: 2.8;
+}
+
+.ss-st-check input:checked + .ss-st-check-box svg {
+  opacity: 1;
+}
+
+.ss-st-check input:indeterminate + .ss-st-check-box::after {
+  content: "";
+  width: 7px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink-on-accent);
+  position: absolute;
+}
+
+/* ==========================================================================
+   PRECISION VIRTUALIZED METADATA TABLE (44px rows, zero overflow at 1280px+)
+   ========================================================================== */
+.ss-studio-table-wrap {
+  --st-cols:
+    30px
+    38px
+    minmax(170px, 2.2fr)
+    92px
+    minmax(165px, 1.9fr)
+    102px
+    90px
+    138px;
+  --st-gap: 8px;
+  flex: 1 1 0%;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+
+.ss-st-header {
+  display: grid;
+  grid-template-columns: var(--st-cols);
+  column-gap: var(--st-gap);
+  align-items: center;
+  height: 34px;
+  padding: 0 12px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-default);
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.ss-st-th {
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ss-st-th--sortable {
+  background: transparent;
+  border: none;
+  padding: 4px 0;
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--font-ui);
+}
+
+.ss-st-th--sortable:hover,
+.ss-st-th--sortable.is-sorted {
+  color: var(--ink-primary);
+}
+
+.ss-st-sort-icon {
+  color: var(--accent);
+  font-size: 9px;
+  line-height: 1;
+}
+
+.ss-st-th--right {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.ss-st-viewport {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  position: relative;
+  will-change: scroll-position;
+}
+
+.ss-st-spacer {
+  position: relative;
+  width: 100%;
+  min-height: 100%;
+}
+
+.ss-st-rows {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+}
+
+/* Individual 44px Virtualized Row */
+.ss-st-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--row-h-studio, 44px);
+  display: grid;
+  grid-template-columns: var(--st-cols);
+  column-gap: var(--st-gap);
+  align-items: center;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+  transition: background var(--t-fast) ease;
+  box-sizing: border-box;
+}
+
+.ss-st-row:hover {
+  background: var(--bg-surface);
+}
+
+.ss-st-row.is-selected {
+  background: var(--bg-active);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.ss-st-row.is-playing {
+  background: var(--accent-dim);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.ss-st-cell {
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+
+.ss-st-cell--center {
+  justify-content: center;
+}
+
+.ss-st-cell--right {
+  justify-content: flex-end;
+}
+
+/* 32x32 Cover Thumb with Hover Play Overlay */
+.ss-st-art {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-xs);
+  overflow: hidden;
+  position: relative;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ss-st-art .ss-cover,
+.ss-st-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ss-st-art-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(10, 9, 8, 0.72);
+  color: #F3EFEA;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity var(--t-fast) ease;
+}
+
+.ss-st-art-overlay svg {
+  width: 13px;
+  height: 13px;
+}
+
+.ss-st-row:hover .ss-st-art-overlay,
+.ss-st-row.is-playing .ss-st-art-overlay {
+  opacity: 1;
+}
+
+.ss-st-row.is-playing .ss-st-art-overlay {
+  color: var(--accent);
+}
+
+/* Title & Artist Stack */
+.ss-st-title-stack {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  width: 100%;
+  line-height: 1.25;
+  gap: 1px;
+}
+
+.ss-st-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ss-st-row.is-playing .ss-st-title {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ss-st-artist {
+  font-size: 11px;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Year & Decade */
+.ss-st-year-cell {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.ss-st-decade {
+  font-size: 10px;
+  color: var(--ink-tertiary);
+}
+
+/* Single-Line Wrapped Budget for Genre + Mood Chips (zero vertical overflow!) */
+.ss-st-chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.ss-st-chip {
+  display: block;
+  height: 20px;
+  line-height: 18px;
+  padding: 0 7px;
+  border-radius: var(--r-xs);
+  font-size: 10.5px;
+  font-weight: 500;
+  min-width: 0;
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid transparent;
+  background: transparent;
+  font-family: var(--font-ui);
+  flex: 0 1 auto;
+  transition:
+    background var(--t-fast) ease,
+    border-color var(--t-fast) ease,
+    color var(--t-fast) ease;
+}
+
+.ss-st-chip--parent {
+  background: var(--accent-dim);
+  color: var(--accent);
+  border-color: rgba(229, 160, 60, 0.24);
+  font-weight: 600;
+  flex: 0 1 auto;
+  min-width: 40px;
+  max-width: 96px;
+}
+
+.ss-st-chip--parent:hover,
+.ss-st-chip--parent.is-active {
+  background: var(--accent);
+  color: var(--ink-on-accent);
+  border-color: var(--accent);
+}
+
+.ss-st-chip--genre {
+  background: var(--bg-elevated);
+  color: var(--ink-secondary);
+  border-color: var(--border-default);
+}
+
+.ss-st-chip--genre:hover,
+.ss-st-chip--genre.is-active {
+  border-color: var(--accent);
+  color: var(--ink-primary);
+  background: var(--bg-active);
+}
+
+.ss-st-chip--sub {
+  background: transparent;
+  color: var(--ink-tertiary);
+  border-color: var(--border-subtle);
+}
+
+.ss-st-chip--sub:hover,
+.ss-st-chip--sub.is-active {
+  color: var(--accent);
+  border-color: var(--accent-ring);
+  background: var(--accent-dim);
+}
+
+.ss-st-chip--mood {
+  background: rgba(129, 146, 248, 0.12);
+  color: var(--ai);
+  border-color: rgba(129, 146, 248, 0.28);
+}
+
+.ss-st-chip--mood:hover {
+  background: rgba(129, 146, 248, 0.24);
+  border-color: var(--ai);
+}
+
+.ss-st-chip-more {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-tertiary);
+  padding: 0 4px;
+  flex-shrink: 0;
+}
+
+.ss-st-empty-dash {
+  color: var(--ink-muted);
+  font-size: 11px;
+}
+
+/* Tempo / BPM */
+.ss-st-tempo {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Status Pill */
+.ss-st-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-app);
+  color: var(--ink-tertiary);
+  white-space: nowrap;
+}
+
+.ss-st-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.ss-st-status.is-saved {
+  color: var(--ok);
+  border-color: rgba(63, 185, 120, 0.28);
+  background: rgba(63, 185, 120, 0.09);
+}
+
+.ss-st-status.is-saved .ss-st-status-dot {
+  background: var(--ok);
+}
+
+.ss-st-status.is-suggested {
+  color: var(--warn);
+  border-color: rgba(224, 168, 59, 0.3);
+  background: rgba(224, 168, 59, 0.09);
+}
+
+.ss-st-status.is-suggested .ss-st-status-dot {
+  background: var(--warn);
+}
+
+.ss-st-status.is-saving {
+  color: var(--accent);
+  border-color: var(--accent-ring);
+  background: var(--accent-dim);
+}
+
+.ss-st-status.is-saving .ss-st-status-dot {
+  background: var(--accent);
+  animation: ss-st-pulse 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes ss-st-pulse {
+  from { opacity: 0.45; transform: scale(0.8); }
+  to { opacity: 1; transform: scale(1.25); }
+}
+
+@keyframes ss-st-spin {
+  to { transform: rotate(360deg); }
+}
+
+.ss-st-spin {
+  animation: ss-st-spin 0.9s linear infinite;
+}
+
+/* Row Actions — ALWAYS subtly visible, sharp on hover/select */
+.ss-st-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  opacity: 0.65;
+  transition: opacity var(--t-fast) ease;
+}
+
+.ss-st-row:hover .ss-st-actions,
+.ss-st-row.is-selected .ss-st-actions,
+.ss-st-row.is-playing .ss-st-actions {
+  opacity: 1;
+}
+
+.ss-st-act-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-xs);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  transition: background var(--t-fast) ease, color var(--t-fast) ease, border-color var(--t-fast) ease;
+}
+
+.ss-st-act-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.ss-st-act-btn:hover:not(:disabled) {
+  background: var(--bg-elevated);
+  border-color: var(--border-default);
+  color: var(--ink-primary);
+}
+
+.ss-st-act-btn[data-action="ai"]:hover:not(:disabled) {
+  color: var(--ai);
+  border-color: rgba(129, 146, 248, 0.35);
+}
+
+.ss-st-act-btn[data-action="write"]:hover:not(:disabled) {
+  color: var(--ok);
+  border-color: rgba(63, 185, 120, 0.35);
+}
+
+.ss-st-act-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Empty State */
+.ss-studio-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 40px 24px;
+  text-align: center;
+  color: var(--ink-tertiary);
+}
+
+.ss-studio-empty-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--r-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-tertiary);
+}
+
+.ss-studio-empty-title {
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.ss-studio-empty-desc {
+  font-size: 12.5px;
+  max-width: 380px;
+  color: var(--ink-secondary);
+}
+
+/* ==========================================================================
+   MINIMIZED FLOATING BATCH PROGRESS PILL (in Topbar or Corner Fallback)
+   ========================================================================== */
+.ss-batch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  background: var(--accent-dim);
+  border: 1px solid var(--accent-ring);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--t-fast) ease, transform var(--t-fast) ease;
+}
+
+.ss-batch-pill:hover {
+  background: rgba(229, 160, 60, 0.22);
+  transform: translateY(-1px);
+}
+
+.ss-batch-pill svg {
+  width: 13px;
+  height: 13px;
+}
+
+.ss-batch-pill--floating {
+  position: fixed;
+  top: 12px;
+  right: 18px;
+  z-index: var(--z-popover, 70);
+  box-shadow: var(--shadow-popover);
+  backdrop-filter: blur(12px);
+}
+
+/* ==========================================================================
+   STUDIO MODALS (Edit Track, Bulk Edit, Taxonomy Browser, Batch Progress)
+   ========================================================================== */
+.ss-st-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--bg-scrim);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.ss-st-modal {
+  width: 100%;
+  max-width: 620px;
+  max-height: 88vh;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-popover), var(--specular-top);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--ink-primary);
+}
+
+.ss-st-modal--narrow {
+  max-width: 480px;
+}
+
+.ss-st-modal--wide {
+  max-width: 760px;
+}
+
+.ss-st-modal-head {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.ss-st-modal-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ss-st-modal-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  margin: 0;
+}
+
+.ss-st-modal-sub {
+  font-size: 11.5px;
+  color: var(--ink-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ss-st-modal-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ss-st-modal-body {
+  padding: 16px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.ss-st-modal-foot {
+  padding: 12px 18px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-rail);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.ss-st-modal-foot--center {
+  justify-content: center;
+}
+
+/* Form Layout inside Studio Modals */
+.ss-st-track-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+}
+
+.ss-st-track-banner-art {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--bg-elevated);
+}
+
+.ss-st-track-banner-art .ss-cover,
+.ss-st-track-banner-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ss-st-track-banner-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ss-st-track-banner-file {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ss-st-form-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.ss-st-form-grid-3 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 10px;
+}
+
+.ss-st-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.ss-st-label {
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink-tertiary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ss-st-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-default);
+  background: var(--bg-app);
+  color: var(--ink-primary);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color var(--t-fast) ease;
+}
+
+.ss-st-input:focus {
+  border-color: var(--accent);
+}
+
+.ss-st-input--mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.ss-st-quick-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.ss-st-quick-pill {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--ink-secondary);
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: all var(--t-fast) ease;
+}
+
+.ss-st-quick-pill:hover,
+.ss-st-quick-pill.is-active {
+  border-color: var(--ai);
+  background: rgba(129, 146, 248, 0.16);
+  color: var(--ai);
+}
+
+.ss-st-ai-notes {
+  padding: 9px 11px;
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-sm);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+/* Bulk Edit Rows */
+.ss-st-bulk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ss-st-bulk-row {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-sm);
+  transition: border-color var(--t-fast) ease;
+}
+
+.ss-st-bulk-row.is-enabled {
+  border-color: var(--accent-ring);
+}
+
+.ss-st-bulk-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.ss-st-bulk-hint {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  padding: 9px 12px;
+  background: var(--accent-dim);
+  border: 1px solid var(--accent-ring);
+  border-radius: var(--r-sm);
+}
+
+/* Taxonomy Browser Modal */
+.ss-st-tax-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--r-sm);
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+}
+
+.ss-st-tax-tab {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--r-xs);
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ss-st-tax-tab.is-active {
+  background: var(--bg-active);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ss-st-tax-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ss-st-tax-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ss-st-tax-group {
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ss-st-tax-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ss-st-tax-parent-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ss-st-tax-parent-btn:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
+.ss-st-tax-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ss-st-tax-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: all var(--t-fast) ease;
+}
+
+.ss-st-tax-pill:hover {
+  border-color: var(--accent);
+  color: var(--ink-primary);
+  background: var(--bg-elevated);
+}
+
+.ss-st-tax-pill-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  color: var(--ink-tertiary);
+}
+
+/* Batch Progress Modal */
+.ss-st-prog-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 8px 4px;
+}
+
+.ss-st-prog-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--r-pill);
+  background: var(--bg-app);
+  border: 1px solid var(--border-default);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+}
+
+.ss-st-prog-icon.is-done {
+  color: var(--ok);
+  border-color: rgba(63, 185, 120, 0.35);
+}
+
+.ss-st-prog-icon.is-warn {
+  color: var(--warn);
+  border-color: rgba(224, 168, 59, 0.35);
+}
+
+.ss-st-prog-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.ss-st-prog-bar {
+  width: 100%;
+  height: 7px;
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-pill);
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.ss-st-prog-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 200ms var(--ease-expo), background 200ms ease;
+}
+
+.ss-st-prog-fill.is-done {
+  background: var(--ok);
+}
+
+.ss-st-prog-fill.is-warn {
+  background: var(--warn);
+}
+
+.ss-st-prog-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  padding: 10px;
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+}
+
+.ss-st-prog-stat-label {
+  font-size: 9.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-tertiary);
+}
+
+.ss-st-prog-stat-val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  margin-top: 2px;
+}
+
+.ss-st-prog-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+/* ==========================================================================
+   RESPONSIVE BREAKPOINTS (1280px tight desktop & < 1080px slide-over rail)
+   ========================================================================== */
+@media (max-width: 1340px) {
+  .ss-studio-rail {
+    width: 212px;
+    min-width: 212px;
+    max-width: 212px;
+  }
+
+  .ss-studio-table-wrap {
+    --st-cols:
+      28px
+      36px
+      minmax(150px, 2.2fr)
+      82px
+      minmax(145px, 1.8fr)
+      86px
+      82px
+      126px;
+    --st-gap: 6px;
+  }
+
+  .ss-st-act-btn {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+@media (max-width: 1080px) {
+  .ss-studio-rail {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: var(--z-drawer, 35);
+    box-shadow: var(--shadow-popover);
+  }
+}
+
+@media (max-width: 820px) {
+  .ss-studio-table-wrap {
+    --st-cols:
+      28px
+      36px
+      minmax(140px, 2fr)
+      0px
+      minmax(110px, 1.4fr)
+      0px
+      78px
+      120px;
+  }
+
+  .ss-st-col-year,
+  .ss-st-col-tempo {
+    display: none !important;
+  }
+
+  .ss-st-form-grid-2,
+  .ss-st-form-grid-3,
+  .ss-st-bulk-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ss-studio-rail,
+  .ss-st-prog-fill,
+  .ss-studio-progress-saved,
+  .ss-studio-progress-analyzed {
+    transition: none;
+  }
+
+  .ss-st-spin,
+  .ss-st-status.is-saving .ss-st-status-dot {
+    animation: none;
+  }
+}

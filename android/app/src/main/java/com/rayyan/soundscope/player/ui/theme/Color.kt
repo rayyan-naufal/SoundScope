@@ -5,7 +5,7 @@ import androidx.compose.ui.graphics.Color
 // ============================================================
 // SoundScope — Professional Audio Tool Design System
 // Aesthetic: Mp3tag × MusicBee × Spotify desktop × Ableton Live
-// Exact match with static/styles.css
+// Exact match with SoundScope v3 design tokens (static/css/tokens.css)
 // ============================================================
 
 // Base Background & Surfaces
@@ -41,7 +41,7 @@ val BadgeBackground = Color(0x0FFFFFFF)             // rgba(255, 255, 255, 0.06)
 val BadgeBorder = Color(0x1AFFFFFF)                 // rgba(255, 255, 255, 0.10)
 val BadgeText = Color(0xFF9AA0AA)                   // --text-2
 
-// Tempo Specific Colors (From static/styles.css .sp-tempo-*)
+// Tempo Specific Colors (matches SoundScope tempo badge palette)
 val TempoSlowColor = Color(0xFF38BDF8)              // --sp-tempo-slow: #38bdf8 (sky blue)
 val TempoSlowDim = Color(0x1A38BDF8)                // rgba(56, 189, 248, 0.1)
 val TempoSlowBorder = Color(0x4038BDF8)             // rgba(56, 189, 248, 0.25)

@@ -1,0 +1,12 @@
+pub mod ai_analyzer;
+pub mod api;
+pub mod audio_streamer;
+pub mod config;
+pub mod database;
+pub mod folder_picker;
+pub mod lyrics;
+pub mod lyrics_providers;
+pub mod models;
+pub mod tag_reader;
+pub mod tag_writer;
+pub mod taxonomy;

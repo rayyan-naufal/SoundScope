@@ -1,5 +1,14 @@
+Set fso = CreateObject("Scripting.FileSystemObject")
 Set WshShell = CreateObject("WScript.Shell")
-strDir = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)
+strDir = fso.GetParentFolderName(WScript.ScriptFullName)
 WshShell.CurrentDirectory = strDir
-WshShell.Run "node run.js", 0, False
+
+releaseExe = strDir & "\target\release\soundscope.exe"
+If fso.FileExists(releaseExe) Then
+    WshShell.Run """" & releaseExe & """", 0, False
+Else
+    WshShell.Run """" & strDir & "\run_rust.bat""", 1, False
+End If
+
 Set WshShell = Nothing
+Set fso = Nothing

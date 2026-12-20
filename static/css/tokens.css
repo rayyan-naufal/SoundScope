@@ -1,0 +1,162 @@
+/* ==========================================================================
+   SoundScope v3 "Obsidian Reference" — Design System Tokens
+   Hi-Fi Reference Hardware × Nocturnal Editorial Vinyl Sleeves
+   ========================================================================== */
+
+:root,
+[data-theme="obsidian"] {
+  color-scheme: dark;
+
+  /* Surface Hierarchy (Warm Espresso-Obsidian Strata) */
+  --bg-app: #0A0908;
+  --bg-rail: #0E0D0C;
+  --bg-canvas: #121110;
+  --bg-surface: #181614;
+  --bg-elevated: #201E1B;
+  --bg-active: #292622;
+  --bg-glass: rgba(20, 18, 16, 0.78);
+  --bg-scrim: rgba(8, 7, 6, 0.72);
+
+  /* Hairlines & Tactile Speculars */
+  --border-subtle: rgba(255, 248, 236, 0.06);
+  --border-default: rgba(255, 248, 236, 0.11);
+  --border-strong: rgba(255, 248, 236, 0.18);
+  --specular-top: inset 0 1px 0 rgba(255, 250, 240, 0.06);
+
+  /* Ink Hierarchy (AA+ contrast) */
+  --ink-primary: #F3EFEA;
+  --ink-secondary: #ABA49A;
+  --ink-tertiary: #827B71;
+  --ink-muted: #5C564F;
+  --ink-on-accent: #16110A;
+
+  /* Signature & Semantic Accents */
+  --accent: #E5A03C;
+  --accent-hover: #F2B555;
+  --accent-dim: rgba(229, 160, 60, 0.14);
+  --accent-ring: rgba(229, 160, 60, 0.42);
+  --ok: #3FB978;
+  --ok-dim: rgba(63, 185, 120, 0.14);
+  --warn: #E0A83B;
+  --warn-dim: rgba(224, 168, 59, 0.14);
+  --rose: #E85D75;
+  --rose-dim: rgba(232, 93, 117, 0.15);
+  --ai: #8192F8;
+  --ai-dim: rgba(129, 146, 248, 0.15);
+
+  /* Dynamic Album-Art Ambient Tinting (updated from active cover art) */
+  --ambient-rgb: 229, 160, 60;
+  --ambient-wash: rgba(var(--ambient-rgb), 0.16);
+  --ambient-glow: rgba(var(--ambient-rgb), 0.28);
+  --ambient-border: rgba(var(--ambient-rgb), 0.34);
+
+  /* Typography */
+  --font-display: "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+  /* Type Scale */
+  --text-2xs: 10px;
+  --text-xs: 11.5px;
+  --text-sm: 13px;
+  --text-md: 14.5px;
+  --text-lg: 18px;
+  --text-xl: 24px;
+  --text-hero: clamp(28px, 3vw, 42px);
+
+  /* Spacing & Layout Dimensions */
+  --rail-w: 248px;
+  --rail-collapsed-w: 68px;
+  --drawer-w: 348px;
+  --topbar-h: 52px;
+  --dock-h: 84px;
+  --row-h-listen: 52px;
+  --row-h-studio: 44px;
+  --canvas-pad: 32px;
+
+  /* Radii, Shadows & Motion */
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 20px;
+  --r-pill: 9999px;
+
+  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.36);
+  --shadow-art: 0 18px 48px rgba(0, 0, 0, 0.56);
+  --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.62);
+
+  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --t-fast: 120ms;
+  --t-med: 220ms;
+  --t-slow: 380ms;
+  --t-ambient: 700ms;
+
+  /* Z-Index Ladder */
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-drawer: 35;
+  --z-dock: 40;
+  --z-zen: 60;
+  --z-popover: 70;
+  --z-modal: 80;
+  --z-palette: 90;
+  --z-toast: 100;
+}
+
+[data-theme="oled"] {
+  color-scheme: dark;
+  --bg-app: #000000;
+  --bg-rail: #050505;
+  --bg-canvas: #000000;
+  --bg-surface: #0C0C0C;
+  --bg-elevated: #141414;
+  --bg-active: #1D1C1A;
+  --bg-glass: rgba(6, 6, 6, 0.84);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-default: rgba(255, 255, 255, 0.13);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-app: #EFECE6;
+  --bg-rail: #E8E4DC;
+  --bg-canvas: #F6F4EF;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #FFFFFF;
+  --bg-active: #EAE5DC;
+  --bg-glass: rgba(246, 244, 239, 0.84);
+  --bg-scrim: rgba(24, 22, 20, 0.42);
+  --border-subtle: rgba(24, 22, 20, 0.07);
+  --border-default: rgba(24, 22, 20, 0.13);
+  --border-strong: rgba(24, 22, 20, 0.22);
+  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --ink-primary: #171513;
+  --ink-secondary: #5A544C;
+  --ink-tertiary: #736C63;
+  --ink-muted: #9E968C;
+  --ink-on-accent: #FFFFFF;
+  --accent: #B87314;
+  --accent-hover: #9E610E;
+  --accent-dim: rgba(184, 115, 20, 0.12);
+  --accent-ring: rgba(184, 115, 20, 0.36);
+  --ambient-wash: rgba(var(--ambient-rgb), 0.10);
+  --ambient-glow: rgba(var(--ambient-rgb), 0.20);
+  --ambient-border: rgba(var(--ambient-rgb), 0.28);
+  --shadow-card: 0 6px 20px rgba(24, 22, 20, 0.07);
+  --shadow-art: 0 16px 40px rgba(24, 22, 20, 0.18);
+  --shadow-popover: 0 14px 36px rgba(24, 22, 20, 0.16);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root,
+  [data-theme="obsidian"],
+  [data-theme="oled"],
+  [data-theme="light"] {
+    --t-fast: 0ms;
+    --t-med: 0ms;
+    --t-slow: 0ms;
+    --t-ambient: 0ms;
+  }
+}

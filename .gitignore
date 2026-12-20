@@ -56,13 +56,19 @@ htmlcov/
 *.pem
 *.key
 
+# Rust build artifacts
+target/
+
 # Application Local Data & Databases
 *.db
+*.db-wal
+*.db-shm
 *.sqlite
 *.sqlite3
 data/*.db
 data/*.sqlite
 data/*.sqlite3
+data/backups/
 data/settings.json
 tagger.db
 soundscope_metadata.json

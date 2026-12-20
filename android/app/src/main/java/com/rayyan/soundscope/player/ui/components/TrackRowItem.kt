@@ -61,6 +61,7 @@ fun TrackRowItem(
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    onStartRadio: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -151,15 +152,19 @@ fun TrackRowItem(
                     modifier = Modifier.weight(1f, fill = false)
                 )
 
-                // Parent Genre / Core Genre badge
-                val badgeText = track.parentGenre ?: track.genre
-                if (!badgeText.isNullOrBlank()) {
-                    GenreBadge(text = badgeText)
+                // Parent Genre / Primary Style badge
+                val styles = track.stylesList()
+                val primaryStyle = styles.firstOrNull() ?: track.genre ?: track.parentGenre
+                if (!primaryStyle.isNullOrBlank()) {
+                    val extraCount = (styles.size - 1).coerceAtLeast(0)
+                    val styleText = if (extraCount > 0) "$primaryStyle +$extraCount" else primaryStyle
+                    GenreBadge(text = styleText)
                 }
 
-                // Sub-genre badge (if distinct from main badge)
-                if (!track.subGenre.isNullOrBlank() && track.subGenre != badgeText) {
-                    GenreBadge(text = track.subGenre)
+                // Primary Mood badge
+                val primaryMood = track.moodList().firstOrNull()
+                if (!primaryMood.isNullOrBlank()) {
+                    MoodBadge(mood = primaryMood)
                 }
 
                 // Tempo badge with emoji and pace color
@@ -215,6 +220,15 @@ fun TrackRowItem(
                 onDismissRequest = { showMenu = false },
                 modifier = Modifier.background(SoundScopeSurfaceElevated)
             ) {
+                if (onStartRadio != null) {
+                    DropdownMenuItem(
+                        text = { Text("📻 Start Song Radio", color = SoundScopePrimary, fontWeight = FontWeight.SemiBold) },
+                        onClick = {
+                            showMenu = false
+                            onStartRadio()
+                        }
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text("Play Next", color = TextPrimary) },
                     onClick = {

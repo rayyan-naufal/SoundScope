@@ -1,0 +1,228 @@
+package com.rayyan.soundscope.player
+
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.rayyan.soundscope.player.data.local.SoundScopeDatabase
+import com.rayyan.soundscope.player.data.local.entity.TrackEntity
+import com.rayyan.soundscope.player.data.repository.MusicRepository
+import com.rayyan.soundscope.player.data.scanner.LocalAudioScanner
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.lang.reflect.Proxy
+
+class MigrationAndScannerTest {
+
+    @Test
+    fun migration2To3_addsExpectedColumnsWithoutDestructiveSql() {
+        val executedSql = mutableListOf<String>()
+        val dbProxy = Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java)
+        ) { _, method, args ->
+            if (method.name == "execSQL" && args != null && args.isNotEmpty()) {
+                executedSql.add(args[0] as String)
+            }
+            null
+        } as SupportSQLiteDatabase
+
+        assertEquals(2, SoundScopeDatabase.MIGRATION_2_3.startVersion)
+        assertEquals(3, SoundScopeDatabase.MIGRATION_2_3.endVersion)
+        SoundScopeDatabase.MIGRATION_2_3.migrate(dbProxy)
+
+        assertEquals(3, executedSql.size)
+        assertTrue(executedSql.contains("ALTER TABLE tracks ADD COLUMN isAiTagged INTEGER NOT NULL DEFAULT 0"))
+        assertTrue(executedSql.contains("ALTER TABLE tracks ADD COLUMN hasLyrics INTEGER NOT NULL DEFAULT 0"))
+        assertTrue(executedSql.contains("ALTER TABLE tracks ADD COLUMN lyricsOffsetMs INTEGER NOT NULL DEFAULT 0"))
+        assertTrue(executedSql.none { it.contains("DROP", ignoreCase = true) || it.contains("DELETE", ignoreCase = true) })
+    }
+
+    @Test
+    fun mergeScannedWithExisting_preservesImportedAiAndLyricsMetadata() {
+        val existing = TrackEntity(
+            id = 42L,
+            mediaStoreId = 100L,
+            filePath = "/music/track.mp3",
+            contentUriString = "content://media/100",
+            fileName = "track.mp3",
+            title = "Old Title",
+            artist = "Old Artist",
+            album = "Old Album",
+            albumId = 10L,
+            releaseYear = 2020,
+            decade = "2020s",
+            parentGenre = "Hip Hop",
+            genre = "Cloud Rap",
+            subGenre = "Horrorcore",
+            styles = "Cloud Rap, Horrorcore",
+            mood = "Dark, Aggressive",
+            tags = "nocturnal, 808",
+            tempo = "Slow (~78 BPM)",
+            durationMs = 180_000L,
+            isLiked = true,
+            isAiTagged = true,
+            hasLyrics = true,
+            lyricsOffsetMs = -300,
+            dateAdded = 123456L
+        )
+        val scanned = TrackEntity(
+            id = 0L,
+            mediaStoreId = 101L,
+            filePath = "/music/track.mp3",
+            contentUriString = "content://media/101",
+            fileName = "track.mp3",
+            title = "Fresh Title",
+            artist = "Fresh Artist",
+            album = "Fresh Album",
+            albumId = 11L,
+            releaseYear = null,
+            decade = null,
+            parentGenre = "Pop",
+            genre = "Pop",
+            subGenre = null,
+            styles = null,
+            mood = null,
+            tags = null,
+            tempo = null,
+            durationMs = 181_000L,
+            isLiked = false,
+            isAiTagged = false,
+            hasLyrics = false,
+            lyricsOffsetMs = 0,
+            dateAdded = 999999L
+        )
+
+        val merged = MusicRepository.mergeScannedWithExisting(scanned, existing)
+        assertEquals(42L, merged.id)
+        assertEquals(101L, merged.mediaStoreId)
+        assertEquals("Fresh Title", merged.title)
+        assertEquals(181_000L, merged.durationMs)
+        assertEquals("Hip Hop", merged.parentGenre)
+        assertEquals("Cloud Rap", merged.genre)
+        assertEquals("Horrorcore", merged.subGenre)
+        assertEquals("Cloud Rap, Horrorcore", merged.styles)
+        assertEquals("Dark, Aggressive", merged.mood)
+        assertEquals("nocturnal, 808", merged.tags)
+        assertEquals("Slow (~78 BPM)", merged.tempo)
+        assertEquals(2020, merged.releaseYear)
+        assertEquals("2020s", merged.decade)
+        assertTrue(merged.isLiked)
+        assertTrue(merged.isAiTagged)
+        assertTrue(merged.hasLyrics)
+        assertEquals(-300, merged.lyricsOffsetMs)
+        assertEquals(123456L, merged.dateAdded)
+    }
+
+    private fun writeSynchsafe(out: ByteArrayOutputStream, size: Int) {
+        out.write((size ushr 21) and 0x7F)
+        out.write((size ushr 14) and 0x7F)
+        out.write((size ushr 7) and 0x7F)
+        out.write(size and 0x7F)
+    }
+
+    private fun writeFrameV23(out: ByteArrayOutputStream, id: String, payload: ByteArray) {
+        out.write(id.toByteArray(Charsets.US_ASCII))
+        val size = payload.size
+        out.write((size ushr 24) and 0xFF)
+        out.write((size ushr 16) and 0xFF)
+        out.write((size ushr 8) and 0xFF)
+        out.write(size and 0xFF)
+        out.write(0) // flags
+        out.write(0)
+        out.write(payload)
+    }
+
+    @Test
+    fun parseId3v2Stream_skipsLargeApicOver64KbAndReadsTrailingFrames() {
+        val frames = ByteArrayOutputStream()
+        // 120 KB APIC frame (exceeds legacy 65536-byte cap!)
+        val bigCover = ByteArray(120_000) { 0x42 }
+        writeFrameV23(frames, "APIC", bigCover)
+        // TBPM = 174
+        writeFrameV23(frames, "TBPM", byteArrayOf(3) + "174".toByteArray(Charsets.UTF_8))
+        // TXXX:TEMPO = stale label "Mid-tempo (~174 BPM)" — must be re-validated to Very Fast
+        writeFrameV23(frames, "TXXX", byteArrayOf(3) + "TEMPO\u0000Mid-tempo (~174 BPM)".toByteArray(Charsets.UTF_8))
+        // TCON = Metal
+        writeFrameV23(frames, "TCON", byteArrayOf(3) + "Metal".toByteArray(Charsets.UTF_8))
+        // USLT with non-empty lyrics
+        writeFrameV23(frames, "USLT", byteArrayOf(3) + "eng\u0000Hello lyrics".toByteArray(Charsets.UTF_8))
+
+        val bodyBytes = frames.toByteArray()
+        val id3 = ByteArrayOutputStream()
+        id3.write("ID3".toByteArray(Charsets.US_ASCII))
+        id3.write(3) // v2.3
+        id3.write(0)
+        id3.write(0) // flags
+        writeSynchsafe(id3, bodyBytes.size)
+        id3.write(bodyBytes)
+
+        val tags = LocalAudioScanner.parseId3v2Stream(ByteArrayInputStream(id3.toByteArray()))
+        assertEquals("Very Fast (~174 BPM)", tags.tempo)
+        assertEquals("Metal", tags.genre)
+        assertTrue(tags.hasLyrics)
+    }
+
+    @Test
+    fun parseId3v2Stream_doomMetalWithoutBpmValidatesToSlow() {
+        val frames = ByteArrayOutputStream()
+        writeFrameV23(frames, "TCON", byteArrayOf(3) + "Doom Metal".toByteArray(Charsets.UTF_8))
+        writeFrameV23(frames, "TXXX", byteArrayOf(3) + "PARENT_GENRE\u0000Metal".toByteArray(Charsets.UTF_8))
+        writeFrameV23(frames, "TXXX", byteArrayOf(3) + "TEMPO\u0000bogus".toByteArray(Charsets.UTF_8))
+        val bodyBytes = frames.toByteArray()
+        val id3 = ByteArrayOutputStream()
+        id3.write("ID3".toByteArray(Charsets.US_ASCII))
+        id3.write(3)
+        id3.write(0)
+        id3.write(0)
+        writeSynchsafe(id3, bodyBytes.size)
+        id3.write(bodyBytes)
+
+        val tags = LocalAudioScanner.parseId3v2Stream(ByteArrayInputStream(id3.toByteArray()))
+        assertEquals("Slow", tags.tempo)
+        assertFalse(tags.hasLyrics)
+    }
+
+    @Test
+    fun parseId3v2Stream_utf16DoubleBomTxxxAndTbpmExtractionAndEmptyBomUslt() {
+        fun utf16LeWithBom(s: String): ByteArray =
+            byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + s.toByteArray(Charsets.UTF_16LE)
+
+        val frames = ByteArrayOutputStream()
+        // TXXX (encoding 1, UTF-16LE with double BOM): [BOM]TEMPO\0\0[BOM]Fast
+        val txxxPayload = byteArrayOf(1) + utf16LeWithBom("TEMPO") + byteArrayOf(0, 0) + utf16LeWithBom("Fast")
+        writeFrameV23(frames, "TXXX", txxxPayload)
+        // TBPM with "128.0 BPM" (also check non-numeric junk after slash won't concatenate)
+        writeFrameV23(frames, "TBPM", byteArrayOf(3) + "128.0/130".toByteArray(Charsets.UTF_8))
+        // USLT with UTF-16LE BOM-only empty lyrics
+        val usltPayload = byteArrayOf(1) + "eng".toByteArray(Charsets.US_ASCII) + byteArrayOf(0, 0) + byteArrayOf(0xFF.toByte(), 0xFE.toByte())
+        writeFrameV23(frames, "USLT", usltPayload)
+
+        val bodyBytes = frames.toByteArray()
+        val id3 = ByteArrayOutputStream()
+        id3.write("ID3".toByteArray(Charsets.US_ASCII))
+        id3.write(3)
+        id3.write(0)
+        id3.write(0)
+        writeSynchsafe(id3, bodyBytes.size)
+        id3.write(bodyBytes)
+
+        val tags = LocalAudioScanner.parseId3v2Stream(ByteArrayInputStream(id3.toByteArray()))
+        assertEquals("Fast (~128 BPM)", tags.tempo)
+        assertFalse("BOM-only USLT must report hasLyrics = false", tags.hasLyrics)
+
+        // Also test UTF-16LE TXXX:TEMPO = "Fast" WITHOUT TBPM (BOM must be stripped so startsWith("Fast") works)
+        val frames2 = ByteArrayOutputStream()
+        writeFrameV23(frames2, "TXXX", txxxPayload)
+        val body2 = frames2.toByteArray()
+        val id3NoBpm = ByteArrayOutputStream()
+        id3NoBpm.write("ID3".toByteArray(Charsets.US_ASCII))
+        id3NoBpm.write(3)
+        id3NoBpm.write(0)
+        id3NoBpm.write(0)
+        writeSynchsafe(id3NoBpm, body2.size)
+        id3NoBpm.write(body2)
+        assertEquals("Fast", LocalAudioScanner.parseId3v2Stream(ByteArrayInputStream(id3NoBpm.toByteArray())).tempo)
+    }
+}

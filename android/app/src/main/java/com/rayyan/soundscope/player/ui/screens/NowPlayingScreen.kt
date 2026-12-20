@@ -1,46 +1,66 @@
 package com.rayyan.soundscope.player.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -61,10 +81,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.rayyan.soundscope.player.data.local.entity.TrackEntity
+import com.rayyan.soundscope.player.data.lyrics.LrcParser
+import com.rayyan.soundscope.player.data.lyrics.LyricsCandidate
+import com.rayyan.soundscope.player.data.lyrics.LyricsProvider
+import com.rayyan.soundscope.player.data.lyrics.OnlineLyricsClient
 import com.rayyan.soundscope.player.player.RepeatMode
+import com.rayyan.soundscope.player.ui.components.CompactChoiceChip
 import com.rayyan.soundscope.player.ui.components.GenreBadge
+import com.rayyan.soundscope.player.ui.components.MoodBadge
+import com.rayyan.soundscope.player.ui.components.RadioTuningControls
 import com.rayyan.soundscope.player.ui.components.TempoBadge
 import com.rayyan.soundscope.player.ui.components.formatDuration
+import com.rayyan.soundscope.player.ui.theme.ColorDanger
 import com.rayyan.soundscope.player.ui.theme.ColorLiked
 import com.rayyan.soundscope.player.ui.theme.SoundScopeBackground
 import com.rayyan.soundscope.player.ui.theme.SoundScopeBorder
@@ -75,6 +104,8 @@ import com.rayyan.soundscope.player.ui.theme.TextMuted
 import com.rayyan.soundscope.player.ui.theme.TextPrimary
 import com.rayyan.soundscope.player.ui.theme.TextSecondary
 import com.rayyan.soundscope.player.ui.theme.TextTertiary
+import com.rayyan.soundscope.player.ui.viewmodel.LibraryViewModel
+import com.rayyan.soundscope.player.ui.viewmodel.LyricsUiState
 import com.rayyan.soundscope.player.ui.viewmodel.PlayerViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,22 +113,44 @@ import com.rayyan.soundscope.player.ui.viewmodel.PlayerViewModel
 fun NowPlayingScreen(
     playerViewModel: PlayerViewModel,
     onCollapse: () -> Unit,
+    libraryViewModel: LibraryViewModel? = null,
     modifier: Modifier = Modifier
 ) {
     val playerState by playerViewModel.playerState.collectAsState()
+    val lyricsState by playerViewModel.lyricsState.collectAsState()
     val track = playerState.currentTrack ?: return
 
     var isDraggingSlider by remember { mutableStateOf(false) }
     var sliderPosition by remember { mutableFloatStateOf(0f) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showLyricsTab by remember { mutableStateOf(false) }
+    var showCandidateDialog by remember { mutableStateOf(false) }
+    var showRadioDialog by remember { mutableStateOf(false) }
 
     val currentMs = if (isDraggingSlider) {
         sliderPosition.toLong()
     } else {
         playerState.currentPositionMs
     }
-
     val durationMs = playerState.durationMs.coerceAtLeast(1L)
+
+    // Auto-fetch online lyrics when Lyrics tab is open and track changes
+    LaunchedEffect(track.id, showLyricsTab) {
+        if (showLyricsTab) {
+            playerViewModel.loadLyricsForTrack(track)
+        }
+    }
+
+    val activeResult = lyricsState.result?.takeIf { lyricsState.trackId == track.id }
+    val statusHeader = when {
+        lyricsState.isLoading && lyricsState.trackId == track.id ->
+            "FETCHING ${lyricsState.activeProvider.label.uppercase()}..."
+        activeResult != null && activeResult.hasLyrics -> {
+            val syncSuffix = if (activeResult.synced) "" else " · NO SYNC"
+            "LYRICS · ${activeResult.provider.label.uppercase()}$syncSuffix"
+        }
+        else -> "LOCAL AUDIO"
+    }
 
     Column(
         modifier = modifier
@@ -117,7 +170,7 @@ fun NowPlayingScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 16.dp, bottom = 8.dp),
+                .padding(top = 16.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -130,13 +183,18 @@ fun NowPlayingScreen(
                 )
             }
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
+            ) {
                 Text(
-                    text = "PLAYING OFFLINE",
+                    text = statusHeader,
                     color = SoundScopePrimary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
+                    letterSpacing = 1.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = track.album,
@@ -148,24 +206,61 @@ fun NowPlayingScreen(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (libraryViewModel != null) {
+                    IconButton(onClick = { showRadioDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Radio,
+                            contentDescription = "Song Radio",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
                 IconButton(onClick = { showSleepTimerDialog = true }) {
                     val isTimerActive = playerState.sleepTimerMinutes != null
                     Icon(
                         imageVector = Icons.Default.Bedtime,
                         contentDescription = "Sleep Timer",
                         tint = if (isTimerActive) SoundScopePrimary else TextSecondary,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(21.dp)
                     )
                 }
-
                 IconButton(onClick = { playerViewModel.setQueueSheetVisible(true) }) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                         contentDescription = "Queue",
                         tint = TextPrimary,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(23.dp)
                     )
                 }
+            }
+        }
+
+        // Cover / Lyrics Toggle Pills
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp),
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(SoundScopeSurface)
+                    .border(1.dp, SoundScopeBorder, RoundedCornerShape(20.dp))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                CompactChoiceChip(
+                    label = "Cover",
+                    selected = !showLyricsTab,
+                    onClick = { showLyricsTab = false }
+                )
+                CompactChoiceChip(
+                    label = "Lyrics",
+                    selected = showLyricsTab,
+                    onClick = { showLyricsTab = true }
+                )
             }
         }
 
@@ -219,7 +314,7 @@ fun NowPlayingScreen(
                                         "Active"
                                     } else {
                                         val remSec = playerState.sleepTimerRemainingSeconds ?: 0L
-                                        val m = Math.ceil(remSec / 60.0).toInt()
+                                        val m = kotlin.math.ceil(remSec / 60.0).toInt()
                                         if (m > 0) "${m}m" else "${remSec}s"
                                     }
                                     Text(
@@ -243,39 +338,143 @@ fun NowPlayingScreen(
             )
         }
 
-        Spacer(modifier = Modifier.weight(0.5f))
-
-        // Large Album Cover Art
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(20.dp))
-                .background(SoundScopeSurfaceElevated),
-            contentAlignment = Alignment.Center
-        ) {
-            if (track.coverUriString != null) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(track.coverUriString)
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = track.title,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Default.MusicNote,
-                    contentDescription = null,
-                    tint = TextMuted,
-                    modifier = Modifier.size(96.dp)
-                )
-            }
+        // --- Song Radio Options Dialog ---
+        if (showRadioDialog && libraryViewModel != null) {
+            val radioMode by libraryViewModel.radioMode.collectAsState()
+            val radioEraMode by libraryViewModel.radioEraMode.collectAsState()
+            AlertDialog(
+                onDismissRequest = { showRadioDialog = false },
+                title = {
+                    Text(
+                        text = "Song Radio",
+                        color = TextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Seed: ${track.title} — ${track.artist}",
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        RadioTuningControls(
+                            radioMode = radioMode,
+                            radioEraMode = radioEraMode,
+                            onSelectMode = { libraryViewModel.setRadioMode(it) },
+                            onSelectEra = { libraryViewModel.setRadioEraMode(it) }
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val queue = libraryViewModel.buildSongRadio(track)
+                            if (queue.isNotEmpty()) {
+                                playerViewModel.playQueue(queue, 0)
+                            }
+                            showRadioDialog = false
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SoundScopePrimary,
+                            contentColor = Color(0xFF101114)
+                        ),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text("Start Radio", fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRadioDialog = false }) {
+                        Text("Cancel", color = TextSecondary)
+                    }
+                },
+                containerColor = SoundScopeSurface,
+                shape = RoundedCornerShape(16.dp)
+            )
         }
 
-        Spacer(modifier = Modifier.weight(0.5f))
+        // --- Lyrics Candidate Picker Dialog ---
+        if (showCandidateDialog) {
+            LyricsCandidateDialog(
+                track = track,
+                lyricsState = lyricsState,
+                onSearch = { query ->
+                    playerViewModel.searchLyricsCandidates(
+                        track = track,
+                        provider = lyricsState.activeProvider,
+                        customQuery = query
+                    )
+                },
+                onPickCandidate = { candidate ->
+                    playerViewModel.selectLyricsCandidate(track, candidate)
+                    showCandidateDialog = false
+                },
+                onDismiss = { showCandidateDialog = false }
+            )
+        }
+
+        // Main center content: Cover OR Synced Lyrics Panel
+        if (showLyricsTab) {
+            LyricsPanel(
+                track = track,
+                lyricsState = lyricsState,
+                currentPositionMs = currentMs,
+                onSelectProvider = { provider ->
+                    playerViewModel.loadLyricsForTrack(track, provider, forceRefresh = true)
+                },
+                onOpenCandidates = {
+                    showCandidateDialog = true
+                    playerViewModel.searchLyricsCandidates(track, lyricsState.activeProvider)
+                },
+                onSeekTo = { ms -> playerViewModel.seekTo(ms) },
+                onNudgeOffset = { deltaMs -> playerViewModel.nudgeLyricsOffset(track, deltaMs) },
+                onResetOffset = { playerViewModel.resetLyricsOffset(track) },
+                onDismissError = { playerViewModel.clearLyricsError() },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp)
+            )
+        } else {
+            Spacer(modifier = Modifier.weight(0.35f))
+
+            // Large Album Cover Art
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(SoundScopeSurfaceElevated),
+                contentAlignment = Alignment.Center
+            ) {
+                if (track.coverUriString != null) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current)
+                            .data(track.coverUriString)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = track.title,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.MusicNote,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(96.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.weight(0.35f))
+        }
 
         // Track Info & Like Toggle
         Row(
@@ -319,7 +518,7 @@ fun NowPlayingScreen(
                         }
                     }
                     for (m in moods) {
-                        GenreBadge(text = m)
+                        MoodBadge(mood = m)
                     }
                     if (!track.tempo.isNullOrBlank()) {
                         TempoBadge(tempo = track.tempo)
@@ -343,7 +542,7 @@ fun NowPlayingScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         // Progress Slider
         Slider(
@@ -384,7 +583,7 @@ fun NowPlayingScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         // Transport Controls
         Row(
@@ -392,7 +591,6 @@ fun NowPlayingScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Shuffle
             IconButton(onClick = { playerViewModel.toggleShuffle() }) {
                 Icon(
                     imageVector = Icons.Default.Shuffle,
@@ -402,7 +600,6 @@ fun NowPlayingScreen(
                 )
             }
 
-            // Previous
             IconButton(onClick = { playerViewModel.skipToPrevious() }) {
                 Icon(
                     imageVector = Icons.Default.SkipPrevious,
@@ -412,7 +609,6 @@ fun NowPlayingScreen(
                 )
             }
 
-            // Big Round Play / Pause Button
             Box(
                 modifier = Modifier
                     .size(64.dp)
@@ -433,7 +629,6 @@ fun NowPlayingScreen(
                 }
             }
 
-            // Next
             IconButton(onClick = { playerViewModel.skipToNext() }) {
                 Icon(
                     imageVector = Icons.Default.SkipNext,
@@ -443,7 +638,6 @@ fun NowPlayingScreen(
                 )
             }
 
-            // Repeat Mode
             IconButton(onClick = { playerViewModel.toggleRepeatMode() }) {
                 val (icon, tint) = when (playerState.repeatMode) {
                     RepeatMode.ONE -> Pair(Icons.Default.RepeatOne, SoundScopePrimary)
@@ -459,6 +653,440 @@ fun NowPlayingScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(24.dp))
     }
+}
+
+@Composable
+private fun LyricsPanel(
+    track: TrackEntity,
+    lyricsState: LyricsUiState,
+    currentPositionMs: Long,
+    onSelectProvider: (LyricsProvider) -> Unit,
+    onOpenCandidates: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onNudgeOffset: (Int) -> Unit,
+    onResetOffset: () -> Unit,
+    onDismissError: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val activeResult = lyricsState.result?.takeIf { lyricsState.trackId == track.id }
+    val displayLines = remember(activeResult, lyricsState.offsetMs) {
+        if (activeResult == null) {
+            emptyList()
+        } else if (activeResult.synced) {
+            LrcParser.applyOffset(activeResult.baseLines, lyricsState.offsetMs)
+        } else {
+            activeResult.baseLines
+        }
+    }
+    val activeLineIdx = remember(displayLines, currentPositionMs, activeResult?.synced) {
+        if (activeResult?.synced == true) {
+            LrcParser.findActiveLineIndex(displayLines, currentPositionMs)
+        } else {
+            -1
+        }
+    }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(activeLineIdx) {
+        if (activeLineIdx >= 0 && !listState.isScrollInProgress) {
+            val target = (activeLineIdx - 2).coerceAtLeast(0)
+            listState.animateScrollToItem(target)
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(SoundScopeSurface)
+            .border(1.dp, SoundScopeBorder, RoundedCornerShape(16.dp))
+            .padding(12.dp)
+    ) {
+        // Provider switcher row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LyricsProvider.entries.forEach { provider ->
+                CompactChoiceChip(
+                    label = provider.label,
+                    selected = lyricsState.activeProvider == provider,
+                    onClick = { onSelectProvider(provider) }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Sync badge & Candidate picker action row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val syncText = when {
+                activeResult == null || !activeResult.hasLyrics -> "Online Lyrics"
+                activeResult.synced -> "${activeResult.provider.label} · Synced"
+                else -> "${activeResult.provider.label} · No sync"
+            }
+            Text(
+                text = syncText,
+                color = if (activeResult?.synced == true) SoundScopePrimary else TextSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(SoundScopeSurfaceElevated)
+                    .border(1.dp, SoundScopeBorder, RoundedCornerShape(14.dp))
+                    .clickable(onClick = onOpenCandidates)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = "Search candidates",
+                    tint = TextPrimary,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "Candidates",
+                    color = TextPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        // Error / revert notification banner
+        if (!lyricsState.errorMessage.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(ColorDanger.copy(alpha = 0.14f))
+                    .border(1.dp, ColorDanger.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = lyricsState.errorMessage,
+                    color = TextPrimary,
+                    fontSize = 11.sp,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                IconButton(
+                    onClick = onDismissError,
+                    modifier = Modifier.size(22.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Dismiss error",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Lyrics scrolling area
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                lyricsState.isLoading -> {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(
+                            color = SoundScopePrimary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Loading from ${lyricsState.activeProvider.label}...",
+                            color = TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+                activeResult == null || !activeResult.hasLyrics || displayLines.isEmpty() -> {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.Lyrics,
+                            contentDescription = null,
+                            tint = TextMuted,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "No lyrics found on ${lyricsState.activeProvider.label}",
+                            color = TextSecondary,
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Switch provider or tap Candidates to search manually.",
+                            color = TextMuted,
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+                else -> {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        itemsIndexed(displayLines) { index, line ->
+                            val isActive = index == activeLineIdx
+                            val isPast = activeLineIdx >= 0 && index < activeLineIdx
+                            val textColor = when {
+                                !activeResult.synced -> TextPrimary
+                                isActive -> SoundScopePrimary
+                                isPast -> TextTertiary
+                                else -> TextSecondary
+                            }
+                            val lineText = line.text.ifBlank { "♪" }
+                            Text(
+                                text = lineText,
+                                color = textColor,
+                                fontSize = if (isActive) 17.sp else 14.sp,
+                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                lineHeight = if (isActive) 23.sp else 20.sp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(enabled = activeResult.synced && line.timeMs != null) {
+                                        line.timeMs?.let { onSeekTo(it) }
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Timing Offset Controls (shown when synced lyrics are active)
+        if (activeResult?.synced == true && displayLines.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(SoundScopeSurfaceElevated)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OffsetButton(label = "-0.5s") { onNudgeOffset(-500) }
+                OffsetButton(label = "-0.1s") { onNudgeOffset(-100) }
+                Text(
+                    text = LrcParser.formatOffsetLabel(lyricsState.offsetMs),
+                    color = if (lyricsState.offsetMs != 0) SoundScopePrimary else TextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onResetOffset)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+                OffsetButton(label = "+0.1s") { onNudgeOffset(100) }
+                OffsetButton(label = "+0.5s") { onNudgeOffset(500) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OffsetButton(label: String, onClick: () -> Unit) {
+    Text(
+        text = label,
+        color = TextPrimary,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(SoundScopeSurface)
+            .border(1.dp, SoundScopeBorder, RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    )
+}
+
+@Composable
+private fun LyricsCandidateDialog(
+    track: TrackEntity,
+    lyricsState: LyricsUiState,
+    onSearch: (String) -> Unit,
+    onPickCandidate: (LyricsCandidate) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val defaultQuery = remember(track.id) {
+        val (a, t) = OnlineLyricsClient.normalizeSearchQuery(track.artist, track.title)
+        listOf(a, t).filter { it.isNotBlank() }.joinToString(" ")
+    }
+    var queryText by remember(track.id) { mutableStateOf(defaultQuery) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "${lyricsState.activeProvider.label} Candidates",
+                color = TextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = queryText,
+                        onValueChange = { queryText = it },
+                        singleLine = true,
+                        placeholder = { Text("Artist Title", fontSize = 12.sp) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { onSearch(queryText) }),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = SoundScopePrimary,
+                            unfocusedBorderColor = SoundScopeBorder,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { onSearch(queryText) },
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SoundScopePrimary)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search",
+                            tint = Color(0xFF101114)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                when {
+                    lyricsState.isSearching -> {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(120.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(
+                                color = SoundScopePrimary,
+                                strokeWidth = 2.dp
+                            )
+                        }
+                    }
+                    lyricsState.candidates.isEmpty() -> {
+                        Text(
+                            text = lyricsState.errorMessage ?: "No candidates found. Try editing the search query.",
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(vertical = 16.dp)
+                        )
+                    }
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 260.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(lyricsState.candidates, key = { "${it.provider.id}:${it.candidateId}" }) { cand ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(SoundScopeSurfaceElevated)
+                                        .border(1.dp, SoundScopeBorder, RoundedCornerShape(10.dp))
+                                        .clickable { onPickCandidate(cand) }
+                                        .padding(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = cand.title.ifBlank { track.title },
+                                            color = TextPrimary,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = LrcParser.formatDeltaSec(cand.durationDeltaSec),
+                                            color = SoundScopePrimary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Text(
+                                        text = buildString {
+                                            append(cand.artist)
+                                            if (!cand.album.isNullOrBlank()) append(" · ").append(cand.album)
+                                            append(if (cand.synced) " · Synced" else " · No sync")
+                                        },
+                                        color = TextSecondary,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (cand.preview.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            text = cand.preview,
+                                            color = TextTertiary,
+                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = SoundScopePrimary)
+            }
+        },
+        containerColor = SoundScopeSurface,
+        shape = RoundedCornerShape(16.dp)
+    )
 }

@@ -72,5 +72,9 @@ dependencies {
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)
 
+    // JVM unit tests (cached in local Gradle cache; no new runtime dependencies)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+
     debugImplementation(libs.androidx.ui.tooling)
 }

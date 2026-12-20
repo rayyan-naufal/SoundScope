@@ -121,6 +121,12 @@ interface TrackDao {
     @Query("UPDATE tracks SET isLiked = :isLiked WHERE id = :trackId")
     suspend fun setLiked(trackId: Long, isLiked: Boolean)
 
+    @Query("UPDATE tracks SET lyricsOffsetMs = :offsetMs WHERE id = :trackId")
+    suspend fun updateLyricsOffset(trackId: Long, offsetMs: Int)
+
+    @Query("UPDATE tracks SET hasLyrics = :hasLyrics WHERE id = :trackId")
+    suspend fun updateHasLyrics(trackId: Long, hasLyrics: Boolean)
+
     @Query("DELETE FROM tracks WHERE id = :trackId")
     suspend fun deleteById(trackId: Long)
 

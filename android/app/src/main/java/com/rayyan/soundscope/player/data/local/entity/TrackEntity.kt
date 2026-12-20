@@ -42,6 +42,9 @@ data class TrackEntity(
     val hasCover: Boolean = false,
     val coverUriString: String? = null,
     val isLiked: Boolean = false,
+    val isAiTagged: Boolean = false,
+    val hasLyrics: Boolean = false,
+    val lyricsOffsetMs: Int = 0,
     val dateAdded: Long = System.currentTimeMillis()
 ) {
     fun stylesList(): List<String> {

@@ -131,6 +131,12 @@ fun PlaylistsScreen(
             onLikeToggle = { track, isLiked -> libraryViewModel.toggleLike(track, isLiked) },
             onPlayNext = { track -> playerViewModel.playNext(track) },
             onAddToQueue = { track -> playerViewModel.addToQueue(track) },
+            onStartRadio = { track ->
+                val radioQueue = libraryViewModel.buildSongRadio(track)
+                if (radioQueue.isNotEmpty()) {
+                    playerViewModel.playQueue(radioQueue, 0)
+                }
+            },
             modifier = modifier
         )
     } else if (selectedPlaylistId != null) {
@@ -155,6 +161,12 @@ fun PlaylistsScreen(
             onLikeToggle = { track, isLiked -> libraryViewModel.toggleLike(track, isLiked) },
             onPlayNext = { track -> playerViewModel.playNext(track) },
             onAddToQueue = { track -> playerViewModel.addToQueue(track) },
+            onStartRadio = { track ->
+                val radioQueue = libraryViewModel.buildSongRadio(track)
+                if (radioQueue.isNotEmpty()) {
+                    playerViewModel.playQueue(radioQueue, 0)
+                }
+            },
             modifier = modifier
         )
     } else {
@@ -479,6 +491,7 @@ fun PlaylistDetailView(
     onLikeToggle: (com.rayyan.soundscope.player.data.local.entity.TrackEntity, Boolean) -> Unit,
     onPlayNext: (com.rayyan.soundscope.player.data.local.entity.TrackEntity) -> Unit,
     onAddToQueue: (com.rayyan.soundscope.player.data.local.entity.TrackEntity) -> Unit,
+    onStartRadio: ((com.rayyan.soundscope.player.data.local.entity.TrackEntity) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -588,7 +601,8 @@ fun PlaylistDetailView(
                         onLikeToggle = { isLiked -> onLikeToggle(track, isLiked) },
                         onPlayNext = { onPlayNext(track) },
                         onAddToQueue = { onAddToQueue(track) },
-                        onAddToPlaylist = { }
+                        onAddToPlaylist = { },
+                        onStartRadio = if (onStartRadio != null) { { onStartRadio(track) } } else null
                     )
                 }
             }

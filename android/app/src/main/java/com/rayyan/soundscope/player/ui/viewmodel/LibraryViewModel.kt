@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 data class PlayerFilterOptions(
     val availableDecades: List<String> = emptyList(),
@@ -115,8 +116,25 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         _selectedSmartMix.value = mix
     }
 
-    fun buildSongRadio(seed: TrackEntity, limit: Int = 30): List<TrackEntity> {
-        return computeSongRadio(seed, allTracks.value, limit)
+    // Radio tuning preferences (Phase 3 parity with Desktop Explore)
+    val radioMode = MutableStateFlow("cohesive") // "cohesive" | "balanced" | "cross-genre"
+    val radioEraMode = MutableStateFlow("auto")  // "auto" | "strict" | "all"
+
+    fun setRadioMode(mode: String) {
+        radioMode.value = GenreTaxonomy.normalizeRadioMode(mode)
+    }
+
+    fun setRadioEraMode(era: String) {
+        radioEraMode.value = GenreTaxonomy.normalizeEraMode(era)
+    }
+
+    fun buildSongRadio(
+        seed: TrackEntity,
+        limit: Int = 30,
+        mode: String = radioMode.value,
+        eraMode: String = radioEraMode.value
+    ): List<TrackEntity> {
+        return computeSongRadio(seed, allTracks.value, limit, mode, eraMode)
     }
 
     private data class FilterCriteria(
@@ -252,155 +270,839 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             Pair(0xFF0D73ECL, 0xFF052854L)
         )
 
+        private const val STYLE_CAP = 40
+        private const val MOOD_CAP = 40
+        private const val DECADE_CAP = 50
+        private const val MAX_PER_ARTIST_MIX = 3
+
+        internal fun primaryArtistForTrack(t: TrackEntity): String {
+            val clean = t.artist.trim()
+            if (clean.isEmpty()) return "Unknown Artist"
+            val separators = listOf(" feat. ", " ft. ", " Feat. ", " Ft. ", " / ", ", ")
+            for (sep in separators) {
+                val idx = clean.indexOf(sep)
+                if (idx > 0) {
+                    val first = clean.substring(0, idx).trim()
+                    if (first.isNotEmpty()) return first
+                }
+            }
+            return clean
+        }
+
+        private fun tempoBucket(tempo: String?): String {
+            val low = tempo?.trim()?.lowercase().orEmpty()
+            if (low.isEmpty()) return ""
+            return when {
+                low.contains("very fast") -> "very fast"
+                low.contains("fast") -> "fast"
+                low.contains("mid") -> "mid"
+                low.contains("slow") -> "slow"
+                else -> ""
+            }
+        }
+
+        private fun tempoSimilarity(a: String, b: String): Double {
+            fun rank(s: String): Int? = when (s) {
+                "slow" -> 0
+                "mid" -> 1
+                "fast" -> 2
+                "very fast" -> 3
+                else -> null
+            }
+            val ra = rank(a) ?: return 0.0
+            val rb = rank(b) ?: return 0.0
+            return when (abs(ra - rb)) {
+                0 -> 1.0
+                1 -> 0.35
+                2 -> -0.15
+                else -> -0.40
+            }
+        }
+
+        private fun trackYearOrMid(t: TrackEntity): Int? {
+            val y = t.releaseYear
+            if (y != null && y in 1900..2100) return y
+            return GenreTaxonomy.decadeMidpoint(t.decade)?.toInt()
+        }
+
+        /**
+         * Extracts ONLY descriptor/texture/context tags, stripping structural tokens already
+         * scored via decade, parentGenre, genre, subGenre, styles, and mood (no double-counting).
+         */
+        internal fun extractDescriptorTags(t: TrackEntity): Set<String> {
+            val excluded = mutableSetOf<String>()
+            fun addEx(v: String?) {
+                val low = v?.trim()?.lowercase().orEmpty()
+                if (low.isNotEmpty()) excluded.add(low)
+            }
+            addEx(t.decade)
+            addEx(t.parentGenre)
+            addEx(t.genre)
+            t.subGenre?.split(',', ';', '/')?.forEach { addEx(it) }
+            t.stylesList().forEach { addEx(it) }
+            t.moodList().forEach { addEx(it) }
+
+            return t.tagsList()
+                .map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() && it !in excluded }
+                .toSet()
+        }
+
+        private fun diversifyAndCap(
+            scoredInput: List<Pair<Double, TrackEntity>>,
+            cap: Int,
+            maxPerArtist: Int
+        ): List<TrackEntity> {
+            val scored = scoredInput.sortedWith(
+                compareByDescending<Pair<Double, TrackEntity>> { it.first }
+                    .thenByDescending { it.second.isLiked }
+                    .thenBy { it.second.id }
+            ).toMutableList()
+
+            val chosen = mutableListOf<TrackEntity>()
+            val artistCounts = mutableMapOf<String, Int>()
+            var lastArtist = ""
+
+            while (chosen.size < cap && scored.isNotEmpty()) {
+                val scanWindow = minOf(scored.size, 80)
+                // Pass 1: strictly avoid consecutive same artist AND enforce maxPerArtist cap
+                var pickIdx: Int? = null
+                for (i in 0 until scanWindow) {
+                    val art = primaryArtistForTrack(scored[i].second).lowercase()
+                    val cnt = artistCounts[art] ?: 0
+                    if (cnt < maxPerArtist && (art != lastArtist || lastArtist.isEmpty())) {
+                        pickIdx = i
+                        break
+                    }
+                }
+                // Pass 2: allow consecutive only if no alternative under cap
+                if (pickIdx == null) {
+                    for (i in 0 until scanWindow) {
+                        val art = primaryArtistForTrack(scored[i].second).lowercase()
+                        val cnt = artistCounts[art] ?: 0
+                        if (cnt < maxPerArtist) {
+                            pickIdx = i
+                            break
+                        }
+                    }
+                }
+                // Pass 3: avoid consecutive even if over cap; stop if only repeating & already plentiful
+                val idx = if (pickIdx != null) {
+                    pickIdx
+                } else {
+                    if (chosen.size >= 15) break
+                    (0 until scanWindow).firstOrNull {
+                        primaryArtistForTrack(scored[it].second).lowercase() != lastArtist
+                    } ?: 0
+                }
+
+                val (_, trk) = scored.removeAt(idx)
+                val art = primaryArtistForTrack(trk).lowercase()
+                artistCounts[art] = (artistCounts[art] ?: 0) + 1
+                lastArtist = art
+                chosen.add(trk)
+            }
+
+            return chosen
+        }
+
+        private fun formatEraClusterLabel(parent: String, decades: List<String>, bucket: String): Pair<String, String> {
+            val decs = decades.distinct().sorted()
+            val shortSpan = when {
+                decs.size >= 2 -> {
+                    val first = decs.first().removePrefix("19").removePrefix("20")
+                    val last = decs.last().removePrefix("19").removePrefix("20")
+                    "$first–$last"
+                }
+                decs.size == 1 -> decs.first().removePrefix("19").removePrefix("20")
+                else -> ""
+            }
+            return when (bucket) {
+                "classic" -> "$shortSpan Classic $parent".trim() to "classic_${parent.lowercase()}"
+                "mid" -> "$shortSpan $parent".trim() to "mid_${parent.lowercase()}"
+                else -> "Modern $parent" to "modern_${parent.lowercase()}"
+            }
+        }
+
+        private fun sampleArtistsPhrase(tracks: List<TrackEntity>, fallback: String): String {
+            val artists = tracks.map { primaryArtistForTrack(it) }
+                .filter { it != "Unknown Artist" }
+                .distinctBy { it.lowercase() }
+                .take(3)
+            return if (artists.isEmpty()) fallback else "${artists.joinToString(", ")} & more"
+        }
+
+        private fun hasMoodIgnoreCase(t: TrackEntity, names: Set<String>): Boolean {
+            return t.moodList().any { m -> names.any { it.equals(m, ignoreCase = true) } }
+        }
+
+        private fun primaryMoodIsIgnoreCase(t: TrackEntity, names: Set<String>): Boolean {
+            val first = t.moodList().firstOrNull() ?: return false
+            return names.any { it.equals(first, ignoreCase = true) }
+        }
+
+        private fun anyStyleMatches(t: TrackEntity, keywords: List<String>): Boolean {
+            val hay = buildString {
+                if (!t.genre.isNullOrBlank()) append(t.genre.lowercase()).append(' ')
+                if (!t.subGenre.isNullOrBlank()) append(t.subGenre.lowercase()).append(' ')
+                t.stylesList().forEach { append(it.lowercase()).append(' ') }
+            }
+            return keywords.any { hay.contains(it) }
+        }
+
+        private fun mixQualityBoost(t: TrackEntity): Double {
+            return (if (t.isLiked) 0.8 else 0.0) + (if (t.isAiTagged) 0.35 else 0.0)
+        }
+
         fun computeSmartMixes(all: List<TrackEntity>): List<SmartMix> {
             if (all.isEmpty()) return emptyList()
             val result = mutableListOf<SmartMix>()
+            val usedIds = mutableSetOf<String>()
+            fun uniqueMixId(base: String): String {
+                if (usedIds.add(base)) return base
+                var n = 2
+                while (!usedIds.add("${base}_$n")) n++
+                return "${base}_$n"
+            }
             var colorIdx = 0
 
-            // 1. Style & Genre Mixes (from stylesList() + parentGenre)
-            val styleMap = mutableMapOf<String, MutableList<TrackEntity>>()
+            val styleLabels = mutableMapOf<String, String>()
+            val styleMap = mutableMapOf<String, MutableList<Pair<Double, TrackEntity>>>()
+            val parentMap = mutableMapOf<String, MutableList<TrackEntity>>()
+            val decadeMap = mutableMapOf<String, MutableList<Pair<Double, TrackEntity>>>()
+
             for (t in all) {
-                val trackStyles = t.stylesList().toMutableSet()
-                if (!t.parentGenre.isNullOrBlank()) trackStyles.add(t.parentGenre)
-                for (s in trackStyles) {
-                    if (s.isNotBlank()) {
-                        styleMap.getOrPut(s) { mutableListOf() }.add(t)
+                val baseQuality = (if (t.isLiked) 1.2 else 0.0) + (if (t.isAiTagged) 0.4 else 0.0)
+
+                val rawParent = t.parentGenre?.trim().orEmpty()
+                val pGenre = if (rawParent.isNotEmpty()) {
+                    GenreTaxonomy.canonicalizeParentGenre(rawParent) ?: rawParent
+                } else ""
+                if (pGenre.isNotEmpty()) {
+                    parentMap.getOrPut(pGenre) { mutableListOf() }.add(t)
+                }
+
+                // Separate styleMap strictly from parentGenre (mirrors src/database.rs)
+                // and merge styles case-insensitively to prevent duplicate mixes/keys.
+                val tStyles = t.stylesList().ifEmpty {
+                    listOfNotNull(t.genre?.trim()?.takeIf { it.isNotEmpty() })
+                }
+                tStyles.forEachIndexed { idx, rawSt ->
+                    val st = GenreTaxonomy.canonicalizeStyleCasing(rawSt)
+                    if (st.isNotBlank() && !st.equals(pGenre, ignoreCase = true)) {
+                        val key = st.lowercase()
+                        styleLabels.putIfAbsent(key, st)
+                        val primacy = if (idx == 0) 2.0 else 0.8
+                        styleMap.getOrPut(key) { mutableListOf() }.add((primacy + baseQuality) to t)
                     }
                 }
+
+                val dec = t.decade?.trim().orEmpty()
+                if (dec.isNotEmpty()) {
+                    decadeMap.getOrPut(dec) { mutableListOf() }.add((1.0 + baseQuality) to t)
+                }
             }
+
+            // 1. Style Mixes (capped 40, artist-diversified, primary-style weighted)
             val topStyles = styleMap.entries
-                .filter { it.value.size >= 2 }
-                .sortedByDescending { it.value.size }
+                .sortedWith(compareByDescending<Map.Entry<String, MutableList<Pair<Double, TrackEntity>>>> { it.value.size }.thenBy { it.key })
                 .take(12)
 
-            for ((styleName, list) in topStyles) {
-                val (c1, c2) = PALETTE_PAIRS[colorIdx % PALETTE_PAIRS.size]
-                colorIdx++
-                val artists = list.map { it.artist }.filter { it.isNotBlank() && it != "Unknown Artist" }.distinct().take(3)
-                val subtitle = if (artists.isNotEmpty()) "${artists.joinToString(", ")} & lainnya" else "${list.size} lagu pilihan"
+            for ((styleKey, rawScored) in topStyles) {
+                val styleName = styleLabels[styleKey] ?: styleKey
+                val tracks = diversifyAndCap(rawScored, STYLE_CAP, MAX_PER_ARTIST_MIX)
+                if (tracks.isEmpty()) continue
+                val (c1, c2) = PALETTE_PAIRS[colorIdx++ % PALETTE_PAIRS.size]
+                val sampleParent = tracks.firstNotNullOfOrNull { it.parentGenre?.takeIf { p -> p.isNotBlank() } } ?: "Style Mix"
                 result.add(
                     SmartMix(
-                        id = "style_${styleName.lowercase().replace(Regex("[^a-z0-9]+"), "_")}",
+                        id = uniqueMixId("style_${styleKey.replace(Regex("[^a-z0-9]+"), "_").trim('_')}"),
                         name = "$styleName Mix",
-                        subtitle = subtitle,
-                        badge = "Style Mix",
+                        subtitle = sampleArtistsPhrase(tracks, "$sampleParent • ${tracks.size} tracks"),
+                        badge = sampleParent,
                         category = "style",
                         color1 = c1,
                         color2 = c2,
-                        tracks = list.take(50)
+                        tracks = tracks
                     )
                 )
             }
 
-            // 2. Mood & Vibe Mixes
-            val moodDefinitions = listOf(
-                Triple("Chill & Relax", "Chill", setOf("chill", "relaxing", "calm", "lo-fi", "ambient", "acoustic")),
-                Triple("Energetic Boost", "Energetic", setOf("energetic", "upbeat", "workout", "gym", "running", "hype", "festival")),
-                Triple("Late Night & Melancholic", "Melancholic", setOf("melancholic", "sad", "emotional", "late-night-drive", "heartbreak")),
-                Triple("Dark & Intense", "Dark", setOf("dark", "aggressive", "heavy", "industrial", "intense")),
-                Triple("Dreamy & Atmospheric", "Dreamy", setOf("dreamy", "Focus/Atmospheric", "atmospheric", "ethereal", "spacey", "study")),
-                Triple("Feel Good & Uplifting", "Uplifting", setOf("uplifting", "happy", "feel-good", "summer", "sunny")),
-                Triple("Party & Club Groove", "Party/Groovy", setOf("party", "groovy", "dance", "club", "disco", "funky")),
-                Triple("Romantic Vibes", "Romantic", setOf("romantic", "love", "sensual", "intimate", "slow-jam"))
-            )
+            // 2. Parent Genre Mixes with Era-Aware Splitting for era-sensitive families (tau <= 12)
+            //    while keeping era-tolerant families (Electronic, EDM, Classical, Jazz) cross-era.
+            val existingStyleVals = topStyles.map { it.key }.toSet()
+            val sortedParents = parentMap.entries
+                .sortedWith(compareByDescending<Map.Entry<String, MutableList<TrackEntity>>> { it.value.size }.thenBy { it.key })
+                .take(10)
 
-            for ((title, primaryMood, keywords) in moodDefinitions) {
-                val matched = all.filter { t ->
-                    val moods = t.moodList().map { it.lowercase() }
-                    val tags = t.tagsList().map { it.lowercase() }
-                    if (moods.contains(primaryMood.lowercase())) return@filter true
-                    if (moods.any { keywords.contains(it) } || tags.any { keywords.contains(it) }) return@filter true
-                    if (primaryMood == "Energetic" && (t.tempo?.contains("Fast", ignoreCase = true) == true)) return@filter true
-                    if (primaryMood == "Chill" && (t.tempo?.contains("Slow", ignoreCase = true) == true)) return@filter true
-                    false
+            for ((parentName, pTracks) in sortedParents) {
+                if (parentName.lowercase() in existingStyleVals) continue
+                val isEraSensitive = GenreTaxonomy.eraHalfLife(parentName) <= 12.0
+
+                val classicBucket = mutableListOf<Pair<Double, TrackEntity>>()
+                val classicDecs = mutableListOf<String>()
+                val midBucket = mutableListOf<Pair<Double, TrackEntity>>()
+                val midDecs = mutableListOf<String>()
+                val modernBucket = mutableListOf<Pair<Double, TrackEntity>>()
+                val modernDecs = mutableListOf<String>()
+                val populatedDecades = mutableMapOf<String, Int>()
+
+                for (t in pTracks) {
+                    val d = t.decade?.trim().orEmpty()
+                    if (d.isNotEmpty()) {
+                        populatedDecades[d] = (populatedDecades[d] ?: 0) + 1
+                    }
+                    val baseQ = 1.0 + (if (t.isLiked) 1.2 else 0.0) + (if (t.isAiTagged) 0.4 else 0.0)
+                    val y = trackYearOrMid(t) ?: continue
+                    val decLabel = d.ifEmpty { "${(y / 10) * 10}s" }
+                    when {
+                        y < 1990 -> {
+                            classicBucket.add(baseQ to t)
+                            classicDecs.add(decLabel)
+                        }
+                        y < 2010 -> {
+                            midBucket.add(baseQ to t)
+                            midDecs.add(decLabel)
+                        }
+                        else -> {
+                            modernBucket.add(baseQ to t)
+                            modernDecs.add(decLabel)
+                        }
+                    }
                 }
-                if (matched.size >= 2) {
-                    val (c1, c2) = PALETTE_PAIRS[colorIdx % PALETTE_PAIRS.size]
-                    colorIdx++
-                    val artists = matched.map { it.artist }.filter { it.isNotBlank() && it != "Unknown Artist" }.distinct().take(3)
-                    val subtitle = if (artists.isNotEmpty()) "${artists.joinToString(", ")} & lainnya" else "${matched.size} lagu sesuai mood"
+
+                val majorDecadeCount = populatedDecades.values.count { it >= 10 }
+                val populatedEraBuckets = listOf(
+                    classicBucket.size >= 8,
+                    midBucket.size >= 8,
+                    modernBucket.size >= 8
+                ).count { it }
+
+                if (isEraSensitive && pTracks.size >= 25 && majorDecadeCount >= 3 && populatedEraBuckets >= 2) {
+                    val groups = listOf(
+                        Triple("classic", classicBucket, classicDecs),
+                        Triple("mid", midBucket, midDecs),
+                        Triple("modern", modernBucket, modernDecs)
+                    )
+                    for ((bKey, bScored, bDecs) in groups) {
+                        if (bScored.size < 8) continue
+                        val capped = diversifyAndCap(bScored, STYLE_CAP, MAX_PER_ARTIST_MIX)
+                        if (capped.isEmpty()) continue
+                        val (mixName, slug) = formatEraClusterLabel(parentName, bDecs, bKey)
+                        val (c1, c2) = PALETTE_PAIRS[colorIdx++ % PALETTE_PAIRS.size]
+                        result.add(
+                            SmartMix(
+                                id = uniqueMixId("parent_era_$slug"),
+                                name = mixName,
+                                subtitle = sampleArtistsPhrase(capped, "Era Cluster • ${capped.size} tracks"),
+                                badge = parentName,
+                                category = "style",
+                                color1 = c1,
+                                color2 = c2,
+                                tracks = capped
+                            )
+                        )
+                    }
+                } else {
+                    val scoredAll = pTracks.map { t ->
+                        val q = 1.0 + (if (t.isLiked) 1.2 else 0.0) + (if (t.isAiTagged) 0.4 else 0.0)
+                        q to t
+                    }
+                    val capped = diversifyAndCap(scoredAll, STYLE_CAP, MAX_PER_ARTIST_MIX)
+                    if (capped.isEmpty()) continue
+                    val badgeLabel = if (GenreTaxonomy.eraHalfLife(parentName) >= 25.0 && majorDecadeCount >= 2) {
+                        "All Eras"
+                    } else {
+                        "Genre"
+                    }
+                    val (c1, c2) = PALETTE_PAIRS[colorIdx++ % PALETTE_PAIRS.size]
                     result.add(
                         SmartMix(
-                            id = "mood_${primaryMood.lowercase().replace(Regex("[^a-z0-9]+"), "_")}",
-                            name = title,
-                            subtitle = subtitle,
-                            badge = primaryMood,
+                            id = uniqueMixId("parent_${parentName.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')}"),
+                            name = "$parentName Essentials",
+                            subtitle = sampleArtistsPhrase(capped, "$badgeLabel • ${capped.size} tracks"),
+                            badge = badgeLabel,
+                            category = "style",
+                            color1 = c1,
+                            color2 = c2,
+                            tracks = capped
+                        )
+                    )
+                }
+            }
+
+            // 3. Curated Mood Mixes — scored + thresholded + capped at 40 (NO loose OR tempo traps)
+            // 3a. Chill & Unwind
+            run {
+                val scored = all.mapNotNull { t ->
+                    if (hasMoodIgnoreCase(t, setOf("Aggressive"))) return@mapNotNull null
+                    val tb = tempoBucket(t.tempo)
+                    if (tb == "very fast") return@mapNotNull null
+                    var s = 0.0
+                    if (hasMoodIgnoreCase(t, setOf("Chill"))) {
+                        s += if (primaryMoodIsIgnoreCase(t, setOf("Chill"))) 2.4 else 1.6
+                    }
+                    if (hasMoodIgnoreCase(t, setOf("Dreamy"))) {
+                        s += if (primaryMoodIsIgnoreCase(t, setOf("Dreamy"))) 1.8 else 1.2
+                    }
+                    if (hasMoodIgnoreCase(t, setOf("Romantic"))) s += 1.0
+                    s += when (tb) {
+                        "slow" -> 1.4
+                        "mid" -> 0.4
+                        "fast" -> -1.5
+                        else -> 0.0
+                    }
+                    if (anyStyleMatches(
+                            t,
+                            listOf(
+                                "ambient", "lo-fi", "downtempo", "acoustic", "bedroom pop", "dream pop",
+                                "soft rock", "bossa nova", "neo-soul", "smooth jazz", "indie folk",
+                                "chillwave", "vaporwave"
+                            )
+                        )
+                    ) {
+                        s += 1.3
+                    }
+                    if (s >= 2.6) (s + mixQualityBoost(t)) to t else null
+                }
+                val matched = diversifyAndCap(scored, MOOD_CAP, MAX_PER_ARTIST_MIX)
+                if (matched.isNotEmpty()) {
+                    result.add(
+                        SmartMix(
+                            id = uniqueMixId("mood_chill_unwind"),
+                            name = "Chill & Unwind",
+                            subtitle = sampleArtistsPhrase(matched, "Chill Vibe • ${matched.size} tracks"),
+                            badge = "Chill Vibe",
+                            category = "mood",
+                            color1 = 0xFF0EA5E9L,
+                            color2 = 0xFF312E81L,
+                            tracks = matched
+                        )
+                    )
+                }
+            }
+
+            // 3b. High Energy Boost
+            run {
+                val scored = all.mapNotNull { t ->
+                    val tb = tempoBucket(t.tempo)
+                    if (tb == "slow") return@mapNotNull null
+                    var s = 0.0
+                    if (hasMoodIgnoreCase(t, setOf("Aggressive"))) s += 2.2
+                    if (hasMoodIgnoreCase(t, setOf("Energetic"))) {
+                        s += if (primaryMoodIsIgnoreCase(t, setOf("Energetic"))) 1.9 else 1.2
+                    }
+                    if (hasMoodIgnoreCase(t, setOf("Party/Groovy"))) s += 1.3
+                    if (hasMoodIgnoreCase(t, setOf("Chill", "Dreamy", "Melancholic"))) s -= 1.2
+                    s += when (tb) {
+                        "very fast" -> 2.6
+                        "fast" -> 2.0
+                        "mid" -> 0.2
+                        else -> 0.0
+                    }
+                    if (s >= 3.2) (s + mixQualityBoost(t)) to t else null
+                }
+                val matched = diversifyAndCap(scored, MOOD_CAP, MAX_PER_ARTIST_MIX)
+                if (matched.isNotEmpty()) {
+                    result.add(
+                        SmartMix(
+                            id = uniqueMixId("mood_high_energy"),
+                            name = "High Energy Boost",
+                            subtitle = sampleArtistsPhrase(matched, "Energy • ${matched.size} tracks"),
+                            badge = "Energy",
+                            category = "mood",
+                            color1 = 0xFFF97316L,
+                            color2 = 0xFFB91C1CL,
+                            tracks = matched
+                        )
+                    )
+                }
+            }
+
+            // 3c. Late Night Drive — cohesive nocturnal centroid
+            run {
+                val nocturnalCandidates = all.mapNotNull { t ->
+                    val tb = tempoBucket(t.tempo)
+                    if (tb == "very fast" ||
+                        (hasMoodIgnoreCase(t, setOf("Party/Groovy", "Uplifting")) &&
+                            !hasMoodIgnoreCase(t, setOf("Dark", "Melancholic")))
+                    ) {
+                        return@mapNotNull null
+                    }
+                    var s = 0.0
+                    if (hasMoodIgnoreCase(t, setOf("Dark"))) {
+                        s += if (primaryMoodIsIgnoreCase(t, setOf("Dark"))) 2.0 else 1.3
+                    }
+                    if (hasMoodIgnoreCase(t, setOf("Melancholic"))) s += 1.5
+                    if (hasMoodIgnoreCase(t, setOf("Dreamy"))) s += 1.2
+                    if (hasMoodIgnoreCase(t, setOf("Focus/Atmospheric"))) s += 0.9
+                    if (anyStyleMatches(
+                            t,
+                            listOf(
+                                "synthwave", "darkwave", "dark pop", "alternative r&b", "alt r&b",
+                                "cloud rap", "dark trap", "trip hop", "post-punk", "dream pop",
+                                "downtempo", "deep house", "shoegaze", "ambient", "emo rap",
+                                "melodic techno", "chillwave", "vaporwave", "bedroom r&b"
+                            )
+                        )
+                    ) {
+                        s += 1.8
+                    }
+                    if (tb == "slow" || tb == "mid") s += 0.8
+                    if (s >= 2.8) s to t else null
+                }
+
+                val familyCounts = mutableMapOf<String, Int>()
+                for ((_, t) in nocturnalCandidates) {
+                    val p = t.parentGenre?.trim().orEmpty()
+                    if (p.isNotEmpty()) {
+                        familyCounts[p] = (familyCounts[p] ?: 0) + 1
+                    }
+                }
+                val centroidFamily = familyCounts.entries
+                    .maxWithOrNull(compareBy<Map.Entry<String, Int>> { it.value }.thenByDescending { it.key })
+                    ?.key
+
+                val scored = nocturnalCandidates.mapNotNull { (baseS, t) ->
+                    if (centroidFamily != null) {
+                        val aff = GenreTaxonomy.genreFamilyAffinity(centroidFamily, t.parentGenre)
+                        if (aff < 0.55) return@mapNotNull null
+                        (baseS + aff * 1.4 + mixQualityBoost(t)) to t
+                    } else {
+                        (baseS + mixQualityBoost(t)) to t
+                    }
+                }
+                val matched = diversifyAndCap(scored, MOOD_CAP, MAX_PER_ARTIST_MIX)
+                if (matched.isNotEmpty()) {
+                    result.add(
+                        SmartMix(
+                            id = uniqueMixId("mood_late_night_drive"),
+                            name = "Late Night Drive",
+                            subtitle = sampleArtistsPhrase(matched, "Nocturnal • ${matched.size} tracks"),
+                            badge = "Nocturnal",
+                            category = "mood",
+                            color1 = 0xFF4C1D95L,
+                            color2 = 0xFF1E1B4BL,
+                            tracks = matched
+                        )
+                    )
+                }
+            }
+
+            // 3d. Deep Focus & Flow — NO loose `|| mid-tempo`, case-insensitive "Focus/Atmospheric"
+            run {
+                val scored = all.mapNotNull { t ->
+                    if (hasMoodIgnoreCase(t, setOf("Aggressive", "Party/Groovy"))) return@mapNotNull null
+                    val tb = tempoBucket(t.tempo)
+                    val isLiquidFocus = anyStyleMatches(t, listOf("liquid", "ambient", "downtempo"))
+                    if (tb == "very fast" || (tb == "fast" && !isLiquidFocus)) return@mapNotNull null
+                    val focusMood = hasMoodIgnoreCase(t, setOf("Focus/Atmospheric"))
+                    val chillMood = hasMoodIgnoreCase(t, setOf("Chill", "Dreamy"))
+                    val focusStyle = anyStyleMatches(
+                        t,
+                        listOf(
+                            "ambient", "lo-fi", "downtempo", "instrumental", "classical", "soundtrack",
+                            "film score", "deep house", "synthwave", "minimal", "jazz", "bossa nova",
+                            "post-rock", "acoustic", "chamber", "chillwave", "idm", "trip hop",
+                            "study", "neo-classical", "piano", "bedroom pop", "boom bap",
+                            "conscious hip hop", "smooth jazz", "new age"
+                        )
+                    )
+                    if (!focusMood && !(chillMood && focusStyle)) return@mapNotNull null
+                    var s = 0.0
+                    if (focusMood) {
+                        s += if (primaryMoodIsIgnoreCase(t, setOf("Focus/Atmospheric"))) 3.0 else 2.2
+                    }
+                    if (chillMood) s += 1.0
+                    if (focusStyle) s += 1.8
+                    if (tb == "slow" || tb == "mid") s += 0.9
+                    if (s >= 2.8) (s + mixQualityBoost(t)) to t else null
+                }
+                val matched = diversifyAndCap(scored, MOOD_CAP, MAX_PER_ARTIST_MIX)
+                if (matched.isNotEmpty()) {
+                    result.add(
+                        SmartMix(
+                            id = uniqueMixId("mood_deep_focus"),
+                            name = "Deep Focus & Flow",
+                            subtitle = sampleArtistsPhrase(matched, "Focus • ${matched.size} tracks"),
+                            badge = "Focus",
+                            category = "mood",
+                            color1 = 0xFF059669L,
+                            color2 = 0xFF0369A1L,
+                            tracks = matched
+                        )
+                    )
+                }
+            }
+
+            // 3e. Uplifting & Feel Good
+            run {
+                val scored = all.mapNotNull { t ->
+                    if (hasMoodIgnoreCase(t, setOf("Dark", "Aggressive"))) return@mapNotNull null
+                    var s = 0.0
+                    if (hasMoodIgnoreCase(t, setOf("Uplifting"))) {
+                        s += if (primaryMoodIsIgnoreCase(t, setOf("Uplifting"))) 2.5 else 1.8
+                    }
+                    if (hasMoodIgnoreCase(t, setOf("Party/Groovy"))) s += 1.6
+                    if (hasMoodIgnoreCase(t, setOf("Romantic"))) s += 0.8
+                    if (hasMoodIgnoreCase(t, setOf("Energetic"))) s += 0.7
+                    if (hasMoodIgnoreCase(t, setOf("Melancholic"))) s -= 1.2
+                    val tb = tempoBucket(t.tempo)
+                    if (tb == "mid" || tb == "fast") s += 0.7
+                    if (s >= 2.8) (s + mixQualityBoost(t)) to t else null
+                }
+                val matched = diversifyAndCap(scored, MOOD_CAP, MAX_PER_ARTIST_MIX)
+                if (matched.isNotEmpty()) {
+                    result.add(
+                        SmartMix(
+                            id = uniqueMixId("mood_feel_good"),
+                            name = "Uplifting & Feel Good",
+                            subtitle = sampleArtistsPhrase(matched, "Feel Good • ${matched.size} tracks"),
+                            badge = "Feel Good",
+                            category = "mood",
+                            color1 = 0xFFEC4899L,
+                            color2 = 0xFFD97706L,
+                            tracks = matched
+                        )
+                    )
+                }
+            }
+
+            // 4. Individual Standard Mood Mixes (capped at 40, artist-diversified)
+            for (stdMood in GenreTaxonomy.STANDARD_MOODS) {
+                val scored = all.mapNotNull { t ->
+                    val pos = t.moodList().indexOfFirst { it.equals(stdMood, ignoreCase = true) }
+                    if (pos < 0) return@mapNotNull null
+                    val primacy = if (pos == 0) 2.0 else 1.0
+                    (primacy + mixQualityBoost(t)) to t
+                }
+                val matched = diversifyAndCap(scored, MOOD_CAP, MAX_PER_ARTIST_MIX)
+                if (matched.isNotEmpty()) {
+                    val (c1, c2) = PALETTE_PAIRS[colorIdx++ % PALETTE_PAIRS.size]
+                    result.add(
+                        SmartMix(
+                            id = uniqueMixId("mood_tag_${stdMood.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')}"),
+                            name = "$stdMood Vibes",
+                            subtitle = sampleArtistsPhrase(matched, "Mood • ${matched.size} tracks"),
+                            badge = stdMood,
                             category = "mood",
                             color1 = c1,
                             color2 = c2,
-                            tracks = matched.take(50)
+                            tracks = matched
                         )
                     )
                 }
             }
 
-            // 3. Decade Time Machine Mixes
-            val decadeMap = mutableMapOf<String, MutableList<TrackEntity>>()
-            for (t in all) {
-                val d = t.decade
-                if (!d.isNullOrBlank()) {
-                    decadeMap.getOrPut(d) { mutableListOf() }.add(t)
-                }
-            }
-            for ((decade, list) in decadeMap.entries.sortedByDescending { it.key }) {
-                if (list.size >= 2) {
-                    val (c1, c2) = PALETTE_PAIRS[colorIdx % PALETTE_PAIRS.size]
-                    colorIdx++
-                    val artists = list.map { it.artist }.filter { it.isNotBlank() && it != "Unknown Artist" }.distinct().take(3)
-                    val subtitle = if (artists.isNotEmpty()) "Hits era $decade dari ${artists.joinToString(", ")}" else "${list.size} lagu era $decade"
-                    result.add(
-                        SmartMix(
-                            id = "decade_${decade.lowercase()}",
-                            name = "Mesin Waktu $decade",
-                            subtitle = subtitle,
-                            badge = decade,
-                            category = "decade",
-                            color1 = c1,
-                            color2 = c2,
-                            tracks = list.take(50)
-                        )
+            // 5. Decade Time Machine Mixes (capped at 50, artist-diversified)
+            for ((decade, rawScored) in decadeMap.entries.sortedByDescending { it.key }) {
+                val tracks = diversifyAndCap(rawScored, DECADE_CAP, MAX_PER_ARTIST_MIX)
+                if (tracks.isEmpty()) continue
+                val (c1, c2) = PALETTE_PAIRS[colorIdx++ % PALETTE_PAIRS.size]
+                result.add(
+                    SmartMix(
+                        id = uniqueMixId("decade_${decade.lowercase()}"),
+                        name = "$decade Time Machine",
+                        subtitle = sampleArtistsPhrase(tracks, "Era • ${tracks.size} tracks"),
+                        badge = decade,
+                        category = "decade",
+                        color1 = c1,
+                        color2 = c2,
+                        tracks = tracks
                     )
-                }
+                )
             }
 
             return result
         }
 
-        fun computeSongRadio(seed: TrackEntity, all: List<TrackEntity>, limit: Int = 30): List<TrackEntity> {
-            val seedStyles = seed.stylesList().map { it.lowercase() }.toSet()
-            val seedMoods = seed.moodList().map { it.lowercase() }.toSet()
-            val seedTags = seed.tagsList().map { it.lowercase() }.toSet()
-            val seedParent = seed.parentGenre?.lowercase() ?: ""
-            val seedDecade = seed.decade?.lowercase() ?: ""
+        /**
+         * Phase 3 Song Radio engine (parity with `src/database.rs` `get_song_radio_with_options`).
+         */
+        fun computeSongRadio(
+            seed: TrackEntity,
+            all: List<TrackEntity>,
+            limit: Int = 30,
+            mode: String = "cohesive",
+            eraMode: String = "auto"
+        ): List<TrackEntity> {
+            val normMode = GenreTaxonomy.normalizeRadioMode(mode)
+            val normEra = GenreTaxonomy.normalizeEraMode(eraMode)
+            val safeLimit = limit.coerceIn(1, 100)
+            if (safeLimit == 1) return listOf(seed)
+            val targetOthers = safeLimit - 1
 
-            val scored = all.filter { it.id != seed.id }.map { cand ->
-                var score = 0.0
-                val cStyles = cand.stylesList().map { it.lowercase() }
-                val cMoods = cand.moodList().map { it.lowercase() }
-                val cTags = cand.tagsList().map { it.lowercase() }
+            fun collectStyles(t: TrackEntity): Set<String> {
+                val set = mutableSetOf<String>()
+                t.stylesList().forEach { s ->
+                    val low = s.trim().lowercase()
+                    if (low.isNotEmpty()) set.add(low)
+                }
+                t.genre?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { set.add(it) }
+                t.subGenre?.split(',', ';', '/')?.forEach { part ->
+                    val low = part.trim().lowercase()
+                    if (low.isNotEmpty()) set.add(low)
+                }
+                return set
+            }
 
-                for (s in cStyles) {
-                    if (seedStyles.contains(s)) score += 3.0
-                }
-                for (m in cMoods) {
-                    if (seedMoods.contains(m)) score += 2.0
-                }
-                if (seedParent.isNotEmpty() && cand.parentGenre?.lowercase() == seedParent) {
-                    score += 1.5
-                }
-                for (tg in cTags) {
-                    if (seedTags.contains(tg)) score += 0.5
-                }
-                if (seedDecade.isNotEmpty() && cand.decade?.lowercase() == seedDecade) {
-                    score += 0.5
-                }
-                if (seed.artist.isNotBlank() && cand.artist.equals(seed.artist, ignoreCase = true)) {
-                    score += 1.2
-                }
-                Pair(cand, score)
-            }.sortedByDescending { it.second }
+            val seedStyles = collectStyles(seed)
+            val seedMoods = seed.moodList().map { it.trim().lowercase() }.toSet()
+            val seedDescTags = extractDescriptorTags(seed)
+            val seedTempoB = tempoBucket(seed.tempo)
+            val seedArtist = primaryArtistForTrack(seed).lowercase()
+            val seedHighConf = seed.isAiTagged
+            val seedTau = GenreTaxonomy.eraHalfLife(seed.parentGenre)
 
-            return listOf(seed) + scored.take(limit - 1).map { it.first }
+            val eraWeight = when {
+                normEra == "all" -> 0.0
+                normEra == "strict" -> 3.0
+                seedTau <= 12.0 -> 2.4
+                seedTau <= 16.0 -> 1.5
+                else -> 0.7
+            }
+
+            val tier0 = mutableListOf<Pair<Double, TrackEntity>>()
+            val tier1 = mutableListOf<Pair<Double, TrackEntity>>()
+            val tier2 = mutableListOf<Pair<Double, TrackEntity>>()
+
+            for (cand in all) {
+                if (cand.id == seed.id) continue
+                val affinity = GenreTaxonomy.genreFamilyAffinity(seed.parentGenre, cand.parentGenre)
+                val candStyles = collectStyles(cand)
+                val styleHits = candStyles.count { it in seedStyles }.coerceAtMost(3).toDouble()
+                val moodHits = cand.moodList().count { it.trim().lowercase() in seedMoods }.toDouble()
+                val candDescTags = extractDescriptorTags(cand)
+                val tagHits = candDescTags.count { it in seedDescTags }.coerceAtMost(5).toDouble()
+                val tempoSim = tempoSimilarity(seedTempoB, tempoBucket(cand.tempo))
+                val eraScore = GenreTaxonomy.computeEraScore(
+                    yearA = seed.releaseYear,
+                    decadeA = seed.decade,
+                    yearB = cand.releaseYear,
+                    decadeB = cand.decade,
+                    family = seed.parentGenre,
+                    eraMode = normEra
+                )
+
+                val candHighConf = cand.isAiTagged
+                val moodConf = when {
+                    seedHighConf && candHighConf -> 1.0
+                    !seedHighConf && !candHighConf -> 0.35
+                    else -> 0.55
+                }
+
+                val sameArtist = seedArtist.isNotEmpty() &&
+                    seedArtist != "unknown artist" &&
+                    primaryArtistForTrack(cand).lowercase() == seedArtist
+                val artistBonus = if (sameArtist) 1.0 else 0.0
+                val likeBonus = if (cand.isLiked) 0.25 else 0.0
+
+                val score = when (normMode) {
+                    "cross-genre" -> {
+                        val xgMoodConf = if (seedHighConf && candHighConf) 1.0 else 0.65
+                        val isDiffFamily = !seed.parentGenre.isNullOrBlank() &&
+                            !cand.parentGenre.isNullOrBlank() &&
+                            !seed.parentGenre.equals(cand.parentGenre, ignoreCase = true)
+                        val bridgeBonus = if (isDiffFamily && moodHits >= 1.0 && tempoSim >= 0.35) 1.1 else 0.0
+                        affinity * 0.5 +
+                            styleHits * 1.2 +
+                            moodHits * (3.2 * xgMoodConf) +
+                            tagHits * 1.6 +
+                            tempoSim * 2.0 +
+                            eraScore * (eraWeight * 0.7) +
+                            bridgeBonus +
+                            artistBonus * 0.4 +
+                            likeBonus
+                    }
+                    "balanced" -> {
+                        affinity * 2.4 +
+                            styleHits * 2.6 +
+                            moodHits * (2.0 * moodConf) +
+                            tagHits * 0.8 +
+                            tempoSim * 1.2 +
+                            eraScore * eraWeight +
+                            artistBonus * 0.85 +
+                            likeBonus
+                    }
+                    else -> {
+                        // cohesive (default)
+                        affinity * 3.2 +
+                            styleHits * 3.0 +
+                            moodHits * (1.8 * moodConf) +
+                            tagHits * 0.7 +
+                            tempoSim * 1.1 +
+                            eraScore * eraWeight +
+                            artistBonus +
+                            likeBonus
+                    }
+                }
+
+                if (score <= 0.0) continue
+
+                when (normMode) {
+                    "cohesive" -> when {
+                        affinity >= 0.60 -> tier0.add(score to cand)
+                        affinity >= 0.40 -> tier1.add(score to cand)
+                        else -> tier2.add(score to cand)
+                    }
+                    "balanced" -> if (affinity >= 0.40) tier0.add(score to cand) else tier1.add(score to cand)
+                    else -> tier0.add(score to cand)
+                }
+            }
+
+            val descComp = compareByDescending<Pair<Double, TrackEntity>> { it.first }
+                .thenByDescending { it.second.isLiked }
+                .thenBy { it.second.id }
+            tier0.sortWith(descComp)
+            tier1.sortWith(descComp)
+            tier2.sortWith(descComp)
+
+            val poolList = mutableListOf<Pair<Double, TrackEntity>>()
+            poolList.addAll(tier0)
+            if (poolList.size < targetOthers) poolList.addAll(tier1)
+            if (poolList.size < targetOthers) poolList.addAll(tier2)
+
+            // Artist-diversity spacing: NO consecutive same artist & cap 3 tracks per artist
+            val chosen = mutableListOf<TrackEntity>()
+            val artistCounts = mutableMapOf<String, Int>()
+            var lastArtist = seedArtist
+            if (seedArtist.isNotEmpty()) {
+                artistCounts[seedArtist] = 1
+            }
+
+            while (chosen.size < targetOthers && poolList.isNotEmpty()) {
+                val scanWindow = minOf(poolList.size, 80)
+                var bestIdx: Int? = null
+                for (i in 0 until scanWindow) {
+                    val art = primaryArtistForTrack(poolList[i].second).lowercase()
+                    val count = artistCounts[art] ?: 0
+                    if (count < 3 && art != lastArtist) {
+                        bestIdx = i
+                        break
+                    }
+                }
+                if (bestIdx == null) {
+                    for (i in 0 until scanWindow) {
+                        val art = primaryArtistForTrack(poolList[i].second).lowercase()
+                        val count = artistCounts[art] ?: 0
+                        if (count < 3) {
+                            bestIdx = i
+                            break
+                        }
+                    }
+                }
+                val idx = bestIdx ?: (0 until scanWindow).firstOrNull {
+                    primaryArtistForTrack(poolList[it].second).lowercase() != lastArtist
+                } ?: 0
+
+                val (_, trk) = poolList.removeAt(idx)
+                val art = primaryArtistForTrack(trk).lowercase()
+                artistCounts[art] = (artistCounts[art] ?: 0) + 1
+                lastArtist = art
+                chosen.add(trk)
+            }
+
+            return listOf(seed) + chosen
         }
 
         private fun matchesSearch(track: TrackEntity, query: String): Boolean {

@@ -53,6 +53,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.rayyan.soundscope.player.data.local.entity.TrackEntity
 import com.rayyan.soundscope.player.ui.components.GenreBadge
+import com.rayyan.soundscope.player.ui.components.RadioTuningControls
 import com.rayyan.soundscope.player.ui.theme.ColorLiked
 import com.rayyan.soundscope.player.ui.theme.SoundScopeBackground
 import com.rayyan.soundscope.player.ui.theme.SoundScopeBorder
@@ -87,6 +88,8 @@ fun HomeScreen(
     val smartMixes by libraryViewModel.smartMixes.collectAsState()
     val parentGenres by libraryViewModel.distinctParentGenres.collectAsState()
     val decades by libraryViewModel.distinctDecades.collectAsState()
+    val radioMode by libraryViewModel.radioMode.collectAsState()
+    val radioEraMode by libraryViewModel.radioEraMode.collectAsState()
 
     val styleMixes = smartMixes.filter { it.category == "style" }
     val moodMixes = smartMixes.filter { it.category == "mood" }
@@ -343,6 +346,36 @@ fun HomeScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // Section: Song Radio Tuning (Mode & Era Rule)
+        item {
+            Spacer(modifier = Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SoundScopeSurface)
+                    .border(1.dp, SoundScopeBorder, RoundedCornerShape(12.dp))
+                    .padding(14.dp)
+            ) {
+                Column {
+                    Text(
+                        text = "Song Radio Settings",
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    RadioTuningControls(
+                        radioMode = radioMode,
+                        radioEraMode = radioEraMode,
+                        onSelectMode = { libraryViewModel.setRadioMode(it) },
+                        onSelectEra = { libraryViewModel.setRadioEraMode(it) }
+                    )
                 }
             }
         }

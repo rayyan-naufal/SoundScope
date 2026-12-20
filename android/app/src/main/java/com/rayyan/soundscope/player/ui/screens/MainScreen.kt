@@ -183,6 +183,7 @@ fun MainScreen(
         ) {
             NowPlayingScreen(
                 playerViewModel = playerViewModel,
+                libraryViewModel = libraryViewModel,
                 onCollapse = { playerViewModel.setNowPlayingExpanded(false) }
             )
         }

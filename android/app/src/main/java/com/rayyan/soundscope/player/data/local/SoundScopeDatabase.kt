@@ -18,7 +18,7 @@ import com.rayyan.soundscope.player.data.local.entity.TrackEntity
         PlaylistEntity::class,
         PlaylistTrackCrossRef::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class SoundScopeDatabase : RoomDatabase() {
@@ -30,11 +30,19 @@ abstract class SoundScopeDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: SoundScopeDatabase? = null
 
-        private val MIGRATION_1_2 = object : Migration(1, 2) {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE tracks ADD COLUMN styles TEXT")
                 db.execSQL("ALTER TABLE tracks ADD COLUMN mood TEXT")
                 db.execSQL("ALTER TABLE tracks ADD COLUMN tags TEXT")
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tracks ADD COLUMN isAiTagged INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN hasLyrics INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN lyricsOffsetMs INTEGER NOT NULL DEFAULT 0")
             }
         }
 
@@ -44,7 +52,9 @@ abstract class SoundScopeDatabase : RoomDatabase() {
                     context.applicationContext,
                     SoundScopeDatabase::class.java,
                     "soundscope_player.db"
-                ).addMigrations(MIGRATION_1_2).fallbackToDestructiveMigration().build()
+                )
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .build()
                 INSTANCE = instance
                 instance
             }

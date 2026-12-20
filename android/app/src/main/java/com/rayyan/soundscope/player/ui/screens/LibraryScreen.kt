@@ -282,7 +282,13 @@ fun LibraryScreen(
                         onLikeToggle = { isLiked -> libraryViewModel.toggleLike(track, isLiked) },
                         onPlayNext = { playerViewModel.playNext(track) },
                         onAddToQueue = { playerViewModel.addToQueue(track) },
-                        onAddToPlaylist = { }
+                        onAddToPlaylist = { },
+                        onStartRadio = {
+                            val radioQueue = libraryViewModel.buildSongRadio(track)
+                            if (radioQueue.isNotEmpty()) {
+                                playerViewModel.playQueue(radioQueue, 0)
+                            }
+                        }
                     )
                 }
             }
