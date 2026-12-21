@@ -53,6 +53,8 @@ class PlayerManager(private val context: Context) {
     val playerState: StateFlow<PlayerState> = _playerState.asStateFlow()
 
     private val queueTracks = mutableListOf<TrackEntity>()
+    private val originalQueueTracks = mutableListOf<TrackEntity>()
+    private var isShuffleActive = false
 
     init {
         initializeController()
@@ -128,7 +130,10 @@ class PlayerManager(private val context: Context) {
             }
 
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-                _playerState.update { it.copy(isShuffleEnabled = shuffleModeEnabled) }
+                // Keep shuffle deterministic via our managed queue order instead of Media3's internal shuffle.
+                if (shuffleModeEnabled) {
+                    player.shuffleModeEnabled = false
+                }
             }
 
             override fun onRepeatModeChanged(repeatMode: Int) {
@@ -155,7 +160,7 @@ class PlayerManager(private val context: Context) {
                 currentTrack = currentTrack,
                 durationMs = player.duration.coerceAtLeast(0L),
                 currentPositionMs = player.currentPosition.coerceAtLeast(0L),
-                isShuffleEnabled = player.shuffleModeEnabled,
+                isShuffleEnabled = isShuffleActive,
                 repeatMode = when (player.repeatMode) {
                     Player.REPEAT_MODE_ONE -> RepeatMode.ONE
                     Player.REPEAT_MODE_ALL -> RepeatMode.ALL
@@ -207,22 +212,38 @@ class PlayerManager(private val context: Context) {
         if (tracks.isEmpty()) return
         val player = controller ?: return
 
+        val safeStartIndex = startIndex.coerceIn(0, tracks.lastIndex)
         queueTracks.clear()
-        queueTracks.addAll(tracks)
+        originalQueueTracks.clear()
 
-        val mediaItems = tracks.map { MediaItemMapper.toMediaItem(it) }
-        val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
+        val finalQueue: List<TrackEntity>
+        val finalIndex: Int
+        if (isShuffleActive && tracks.size > 1) {
+            originalQueueTracks.addAll(tracks)
+            val current = tracks[safeStartIndex]
+            val rest = tracks.filterIndexed { i, _ -> i != safeStartIndex }.shuffled()
+            finalQueue = listOf(current) + rest
+            finalIndex = 0
+        } else {
+            finalQueue = tracks
+            finalIndex = safeStartIndex
+        }
 
-        player.setMediaItems(mediaItems, safeIndex, 0L)
+        queueTracks.addAll(finalQueue)
+        val mediaItems = finalQueue.map { MediaItemMapper.toMediaItem(it) }
+
+        player.shuffleModeEnabled = false
+        player.setMediaItems(mediaItems, finalIndex, 0L)
         player.prepare()
         player.play()
 
         _playerState.update {
             it.copy(
                 queue = queueTracks.toList(),
-                currentIndex = safeIndex,
-                currentTrack = queueTracks[safeIndex],
-                isPlaying = true
+                currentIndex = finalIndex,
+                currentTrack = queueTracks[finalIndex],
+                isPlaying = true,
+                isShuffleEnabled = isShuffleActive
             )
         }
     }
@@ -270,9 +291,83 @@ class PlayerManager(private val context: Context) {
 
     fun toggleShuffle() {
         val player = controller ?: return
-        val newShuffle = !player.shuffleModeEnabled
-        player.shuffleModeEnabled = newShuffle
-        _playerState.update { it.copy(isShuffleEnabled = newShuffle) }
+        val newShuffle = !isShuffleActive
+        isShuffleActive = newShuffle
+        player.shuffleModeEnabled = false
+
+        if (queueTracks.size <= 1) {
+            if (!newShuffle) originalQueueTracks.clear()
+            _playerState.update { it.copy(isShuffleEnabled = newShuffle) }
+            return
+        }
+
+        val curIndex = player.currentMediaItemIndex.coerceIn(0, queueTracks.lastIndex)
+        val currentTrack = queueTracks[curIndex]
+
+        if (newShuffle) {
+            originalQueueTracks.clear()
+            originalQueueTracks.addAll(queueTracks)
+
+            val rest = queueTracks.filterIndexed { i, _ -> i != curIndex }.shuffled()
+            // Remove items around the active item so playback continues uninterrupted.
+            if (curIndex < queueTracks.lastIndex) {
+                player.removeMediaItems(curIndex + 1, queueTracks.size)
+            }
+            if (curIndex > 0) {
+                player.removeMediaItems(0, curIndex)
+            }
+            player.addMediaItems(rest.map { MediaItemMapper.toMediaItem(it) })
+
+            queueTracks.clear()
+            queueTracks.add(currentTrack)
+            queueTracks.addAll(rest)
+
+            _playerState.update {
+                it.copy(
+                    isShuffleEnabled = true,
+                    queue = queueTracks.toList(),
+                    currentIndex = 0,
+                    currentTrack = currentTrack
+                )
+            }
+        } else {
+            val restored = if (originalQueueTracks.isNotEmpty()) {
+                originalQueueTracks.toList()
+            } else {
+                queueTracks.toList()
+            }
+            val targetIndex = restored.indexOfFirst { it.id == currentTrack.id }.coerceAtLeast(0)
+
+            if (originalQueueTracks.isNotEmpty()) {
+                if (curIndex < queueTracks.lastIndex) {
+                    player.removeMediaItems(curIndex + 1, queueTracks.size)
+                }
+                if (curIndex > 0) {
+                    player.removeMediaItems(0, curIndex)
+                }
+                if (targetIndex > 0) {
+                    val before = restored.subList(0, targetIndex).map { MediaItemMapper.toMediaItem(it) }
+                    player.addMediaItems(0, before)
+                }
+                if (targetIndex < restored.lastIndex) {
+                    val after = restored.subList(targetIndex + 1, restored.size).map { MediaItemMapper.toMediaItem(it) }
+                    player.addMediaItems(targetIndex + 1, after)
+                }
+
+                queueTracks.clear()
+                queueTracks.addAll(restored)
+                originalQueueTracks.clear()
+            }
+
+            _playerState.update {
+                it.copy(
+                    isShuffleEnabled = false,
+                    queue = queueTracks.toList(),
+                    currentIndex = targetIndex,
+                    currentTrack = queueTracks.getOrNull(targetIndex)
+                )
+            }
+        }
     }
 
     fun toggleRepeatMode() {
@@ -294,6 +389,9 @@ class PlayerManager(private val context: Context) {
     fun addToQueue(track: TrackEntity) {
         val player = controller ?: return
         queueTracks.add(track)
+        if (isShuffleActive && originalQueueTracks.isNotEmpty()) {
+            originalQueueTracks.add(track)
+        }
         player.addMediaItem(MediaItemMapper.toMediaItem(track))
         _playerState.update { it.copy(queue = queueTracks.toList()) }
     }
@@ -302,6 +400,9 @@ class PlayerManager(private val context: Context) {
         val player = controller ?: return
         val nextIndex = (player.currentMediaItemIndex + 1).coerceAtMost(queueTracks.size)
         queueTracks.add(nextIndex, track)
+        if (isShuffleActive && originalQueueTracks.isNotEmpty()) {
+            originalQueueTracks.add(track)
+        }
         player.addMediaItem(nextIndex, MediaItemMapper.toMediaItem(track))
         _playerState.update { it.copy(queue = queueTracks.toList()) }
     }
@@ -309,7 +410,11 @@ class PlayerManager(private val context: Context) {
     fun removeFromQueue(index: Int) {
         val player = controller ?: return
         if (index in queueTracks.indices) {
-            queueTracks.removeAt(index)
+            val removed = queueTracks.removeAt(index)
+            if (isShuffleActive && originalQueueTracks.isNotEmpty()) {
+                val origIdx = originalQueueTracks.indexOfFirst { it.id == removed.id }
+                if (origIdx >= 0) originalQueueTracks.removeAt(origIdx)
+            }
             player.removeMediaItem(index)
             _playerState.update { it.copy(queue = queueTracks.toList()) }
         }
@@ -319,6 +424,7 @@ class PlayerManager(private val context: Context) {
         val player = controller ?: return
         player.clearMediaItems()
         queueTracks.clear()
+        originalQueueTracks.clear()
         _playerState.update {
             it.copy(
                 queue = emptyList(),

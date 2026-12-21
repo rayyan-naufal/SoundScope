@@ -582,32 +582,35 @@ class SoundScopeAudioEngine {
     this.lastPersistPos = 0;
   }
 
+  _shuffleArray(arr) {
+    const out = [...arr];
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  }
+
+  _buildShuffledQueue(ids, anchorIndex = -1) {
+    if (!Array.isArray(ids) || ids.length <= 1) return Array.isArray(ids) ? [...ids] : [];
+    const safeAnchor = anchorIndex >= 0 && anchorIndex < ids.length ? anchorIndex : -1;
+    if (safeAnchor >= 0) {
+      const current = ids[safeAnchor];
+      const rest = [];
+      for (let i = 0; i < ids.length; i++) {
+        if (i !== safeAnchor) rest.push(ids[i]);
+      }
+      return [current, ...this._shuffleArray(rest)];
+    }
+    return this._shuffleArray(ids);
+  }
+
   _resolveNextTrackIndex() {
     const p = store.getState().player;
-    const { queueIds, queueIndex, shuffle, repeat } = p;
+    const { queueIds, queueIndex, repeat } = p;
     if (!queueIds.length) return null;
 
-    if (shuffle && queueIds.length > 1) {
-      const unplayedIndices = [];
-      for (let i = 0; i < queueIds.length; i++) {
-        if (i !== queueIndex && !this.shufflePlayed.has(queueIds[i])) {
-          unplayedIndices.push(i);
-        }
-      }
-      if (unplayedIndices.length > 0) {
-        const pick = unplayedIndices[Math.floor(Math.random() * unplayedIndices.length)];
-        return { queueIndex: pick, trackId: queueIds[pick] };
-      }
-      if (repeat === 'all') {
-        this.shufflePlayed.clear();
-        if (p.currentTrackId != null) this.shufflePlayed.add(p.currentTrackId);
-        const pool = queueIds.map((_, i) => i).filter((i) => i !== queueIndex);
-        const pick = pool[Math.floor(Math.random() * pool.length)];
-        return { queueIndex: pick, trackId: queueIds[pick] };
-      }
-      return null;
-    }
-
+    // Shuffle mode uses a fixed, pre-shuffled queueIds array, so Next/Prev always walk sequentially.
     if (queueIndex + 1 < queueIds.length) {
       const nextIdx = queueIndex + 1;
       return { queueIndex: nextIdx, trackId: queueIds[nextIdx] };
@@ -857,6 +860,8 @@ class SoundScopeAudioEngine {
 
     let queueIndex = typeof opts.startIndex === 'number' ? opts.startIndex : -1;
 
+    let originalQueueIds = Array.isArray(p.originalQueueIds) ? p.originalQueueIds : [];
+    let historyIds = p.historyIds;
     if (queueIds) {
       if (queueIndex < 0 || queueIds[queueIndex] !== id) {
         queueIndex = queueIds.indexOf(id);
@@ -864,6 +869,14 @@ class SoundScopeAudioEngine {
           queueIds = [id, ...queueIds];
           queueIndex = 0;
         }
+      }
+      if (p.shuffle) {
+        originalQueueIds = [...queueIds];
+        queueIds = this._buildShuffledQueue(queueIds, queueIndex);
+        queueIndex = 0;
+        historyIds = [];
+      } else {
+        originalQueueIds = [];
       }
       this.shufflePlayed.clear();
     } else {
@@ -874,13 +887,14 @@ class SoundScopeAudioEngine {
       } else {
         // Seed queue with this track (or full library if playing cold)
         queueIds = [id];
+        originalQueueIds = p.shuffle ? [id] : [];
         queueIndex = 0;
         this.shufflePlayed.clear();
       }
     }
 
     const contextLabel = opts.contextLabel !== undefined ? opts.contextLabel : p.contextLabel;
-    this._patchPlayer({ queueIds, queueIndex, contextLabel });
+    this._patchPlayer({ queueIds, originalQueueIds, queueIndex, historyIds, contextLabel });
     await this._loadAndPlayIndex(queueIndex, { recordHistory: true, autoPlay: true });
   }
 
@@ -890,28 +904,24 @@ class SoundScopeAudioEngine {
     if (!list.length) return;
 
     const wantShuffle = opts.shuffle === true;
+    const nextShuffle = wantShuffle ? true : store.getState().player.shuffle;
     let startIndex = typeof opts.startIndex === 'number' ? clamp(opts.startIndex, 0, list.length - 1) : 0;
+    let originalQueueIds = [];
 
-    if (wantShuffle) {
-      const firstId = typeof opts.startIndex === 'number' ? list[startIndex] : null;
-      for (let i = list.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [list[i], list[j]] = [list[j], list[i]];
-      }
-      if (firstId != null) {
-        const idx = list.indexOf(firstId);
-        if (idx > 0) {
-          [list[0], list[idx]] = [list[idx], list[0]];
-        }
-      }
+    if (nextShuffle) {
+      originalQueueIds = [...list];
+      const anchorIdx = (wantShuffle && typeof opts.startIndex !== 'number') ? -1 : startIndex;
+      list = this._buildShuffledQueue(list, anchorIdx);
       startIndex = 0;
     }
 
     this.shufflePlayed.clear();
     this._patchPlayer({
       queueIds: list,
+      originalQueueIds,
       queueIndex: startIndex,
-      shuffle: wantShuffle ? true : store.getState().player.shuffle,
+      historyIds: [],
+      shuffle: nextShuffle,
       contextLabel: opts.contextLabel || '',
     });
 
@@ -932,10 +942,15 @@ class SoundScopeAudioEngine {
       return;
     }
 
+    const originalQueueIds = p.shuffle && Array.isArray(p.originalQueueIds) && p.originalQueueIds.length
+      ? [...p.originalQueueIds]
+      : null;
+
     if (position === 'next') {
       const insertAt = clamp(p.queueIndex + 1, 0, queueIds.length);
       queueIds.splice(insertAt, 0, ...incoming);
-      this._patchPlayer({ queueIds });
+      if (originalQueueIds) originalQueueIds.push(...incoming);
+      this._patchPlayer(originalQueueIds ? { queueIds, originalQueueIds } : { queueIds });
       showToast(
         incoming.length === 1
           ? (t('queue_playing_next') || 'Added to play next')
@@ -944,7 +959,8 @@ class SoundScopeAudioEngine {
       );
     } else {
       queueIds.push(...incoming);
-      this._patchPlayer({ queueIds });
+      if (originalQueueIds) originalQueueIds.push(...incoming);
+      this._patchPlayer(originalQueueIds ? { queueIds, originalQueueIds } : { queueIds });
       showToast(
         incoming.length === 1
           ? (t('queue_added') || 'Added to queue')
@@ -962,9 +978,16 @@ class SoundScopeAudioEngine {
     if (index === p.queueIndex) return; // Don't remove actively playing slot via Up Next remove
 
     const queueIds = [...p.queueIds];
-    queueIds.splice(index, 1);
+    const [removedId] = queueIds.splice(index, 1);
     const queueIndex = index < p.queueIndex ? p.queueIndex - 1 : p.queueIndex;
-    this._patchPlayer({ queueIds, queueIndex });
+    if (p.shuffle && Array.isArray(p.originalQueueIds) && p.originalQueueIds.length) {
+      const originalQueueIds = [...p.originalQueueIds];
+      const origPos = originalQueueIds.indexOf(removedId);
+      if (origPos >= 0) originalQueueIds.splice(origPos, 1);
+      this._patchPlayer({ queueIds, originalQueueIds, queueIndex });
+    } else {
+      this._patchPlayer({ queueIds, queueIndex });
+    }
     this._schedulePersist(false);
   }
 
@@ -993,9 +1016,14 @@ class SoundScopeAudioEngine {
   clearQueue() {
     const p = store.getState().player;
     if (p.currentTrackId != null) {
-      this._patchPlayer({ queueIds: [p.currentTrackId], queueIndex: 0 });
+      this._patchPlayer({
+        queueIds: [p.currentTrackId],
+        originalQueueIds: p.shuffle ? [p.currentTrackId] : [],
+        queueIndex: 0,
+        historyIds: [],
+      });
     } else {
-      this._patchPlayer({ queueIds: [], queueIndex: -1 });
+      this._patchPlayer({ queueIds: [], originalQueueIds: [], queueIndex: -1, historyIds: [] });
     }
     this.shufflePlayed.clear();
     if (p.currentTrackId != null) this.shufflePlayed.add(p.currentTrackId);
@@ -1152,11 +1180,40 @@ class SoundScopeAudioEngine {
   }
 
   toggleShuffle() {
-    const next = !store.getState().player.shuffle;
+    const p = store.getState().player;
+    const next = !p.shuffle;
     this.shufflePlayed.clear();
-    const curId = store.getState().player.currentTrackId;
-    if (next && curId != null) this.shufflePlayed.add(curId);
-    this._patchPlayer({ shuffle: next });
+
+    if (next) {
+      const originalQueueIds = [...p.queueIds];
+      const shuffledQueueIds = this._buildShuffledQueue(p.queueIds, p.queueIndex);
+      const curId = p.currentTrackId;
+      if (curId != null) this.shufflePlayed.add(curId);
+      this._patchPlayer({
+        shuffle: true,
+        queueIds: shuffledQueueIds,
+        originalQueueIds,
+        queueIndex: shuffledQueueIds.length > 0 ? (curId != null ? shuffledQueueIds.indexOf(curId) : 0) : -1,
+        historyIds: [],
+      });
+    } else {
+      const hasOriginal = Array.isArray(p.originalQueueIds) && p.originalQueueIds.length > 0;
+      const restoredQueueIds = hasOriginal ? [...p.originalQueueIds] : [...p.queueIds];
+      let queueIndex = p.queueIndex;
+      if (restoredQueueIds.length > 0 && p.currentTrackId != null) {
+        const found = restoredQueueIds.indexOf(p.currentTrackId);
+        queueIndex = found >= 0 ? found : clamp(p.queueIndex, 0, restoredQueueIds.length - 1);
+      } else if (!restoredQueueIds.length) {
+        queueIndex = -1;
+      }
+      this._patchPlayer({
+        shuffle: false,
+        queueIds: restoredQueueIds,
+        originalQueueIds: [],
+        queueIndex,
+        historyIds: [],
+      });
+    }
     this._schedulePersist(false);
   }
 

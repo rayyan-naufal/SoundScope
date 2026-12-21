@@ -119,6 +119,7 @@ let state = {
     shuffle: false,
     repeat: "all",
     queueIds: [],
+    originalQueueIds: [],
     queueIndex: -1,
     historyIds: [],
     autoplayRadio: readPref("autoplay_radio", "true") !== "false",
