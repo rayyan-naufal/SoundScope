@@ -1,6 +1,15 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/branding/soundscope-logo-horizontal-light.svg">
+    <img src="docs/branding/soundscope-logo-horizontal-dark.svg" alt="SoundScope" width="420">
+  </picture>
+</p>
+
 # SoundScope
 
 SoundScope is a local desktop and Android music player and AI metadata studio for organizing messy music libraries. The desktop backend is built in Rust (`axum` + `rusqlite` + `lofty`) serving a modular Web v3 interface (`static/js`, `static/css`), paired with a native Android app (`android/`, Kotlin + Jetpack Compose + Room).
+
+Brand assets and guidelines live in [`docs/branding/`](docs/branding/README.md).
 
 ## Features
 
