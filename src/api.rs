@@ -184,7 +184,15 @@ pub fn create_router(state: AppState) -> Router {
 
     let static_dir = get_base_dir().join("static");
     let index_file = static_dir.join("index.html");
-    let serve_static = ServeDir::new(&static_dir).fallback(ServeFile::new(&index_file));
+    let serve_static = Router::new()
+        .fallback_service(ServeDir::new(&static_dir).fallback(ServeFile::new(&index_file)))
+        .layer(axum::middleware::map_response(|mut res: Response| async move {
+            res.headers_mut().insert(
+                CACHE_CONTROL,
+                axum::http::HeaderValue::from_static("no-cache"),
+            );
+            res
+        }));
 
     Router::new()
         // Settings & system

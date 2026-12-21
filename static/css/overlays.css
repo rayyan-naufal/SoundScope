@@ -584,7 +584,7 @@
   flex-shrink: 0;
 }
 
-.ss-topbar-mobile-menu {
+.ss-top-icon-btn.ss-topbar-mobile-menu {
   display: none;
 }
 
@@ -1949,7 +1949,7 @@ html[data-native="true"] .ss-rail-brand-row {
 }
 
 @media (max-width: 767px) {
-  .ss-topbar-mobile-menu {
+  .ss-top-icon-btn.ss-topbar-mobile-menu {
     display: inline-flex;
   }
   .ss-history-group,

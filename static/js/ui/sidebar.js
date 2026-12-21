@@ -311,6 +311,10 @@ export function initSidebar(railEl, topbarEl) {
   }
 
   function openMobileRail() {
+    if (!isMobileViewport()) {
+      store.setState({ ui: { railCollapsed: false } });
+      return;
+    }
     store.setState({ ui: { railCollapsed: false } });
     if (!mobileBackdrop) {
       mobileBackdrop = document.createElement("div");
@@ -762,6 +766,10 @@ export function initSidebar(railEl, topbarEl) {
 
     switch (actBtn.dataset.action) {
       case "mobile-rail":
+        if (!isMobileViewport()) {
+          toggleRail();
+          break;
+        }
         if (store.getState().ui.railCollapsed) openMobileRail();
         else closeMobileRail();
         break;
