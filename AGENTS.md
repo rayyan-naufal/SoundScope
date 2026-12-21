@@ -23,3 +23,11 @@
    - Shortcut Windows (`SoundScope.lnk` → `SoundScope.vbs`) selalu menjalankan `target\release\soundscope.exe`.
 3. **Pelaporan ke User:**
    - Di akhir setiap task, sebutkan secara singkat apakah user **cukup refresh / buka ulang aplikasi** atau **binary sudah di-rebuild ulang**.
+
+## Android APK Versioning & Google Drive Upload
+
+1. **Penamaan & Versi APK:**
+   - Setiap kali diminta membuat APK, gunakan format nama file `SoundScope-v<versionName>.apk` (contoh: `SoundScope-v1.0.0.apk`).
+   - Pastikan `versionCode` dan `versionName` di `android/app/build.gradle.kts` dinaikkan untuk setiap build versi baru (format SemVer: `major.minor.patch`) agar mudah dibedakan.
+2. **Upload ke Google Drive:**
+   - Jika user meminta APK dimasukkan/diupload ke Google Drive, **selalu** upload ke folder **Soundscope** yang sudah ada di Google Drive (jangan di root atau folder lain).
