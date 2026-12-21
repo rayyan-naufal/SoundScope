@@ -11,3 +11,15 @@
    - Stage **hanya** file yang relevan untuk task tersebut (hindari `git add -A` atau `git add .`).
    - Lakukan `git commit` dan `git push`.
    - Jangan pernah melakukan `git push --force` kecuali diminta secara eksplisit.
+
+## Build, Cache & Launch Rules
+
+1. **Perubahan UI (`static/css/*`, `static/js/*`, `static/index.html`):**
+   - **Tidak perlu rebuild Rust.** Folder `static/` disajikan langsung dari disk melalui `ServeDir` dengan header `Cache-Control: no-cache` (di `src/api.rs`).
+   - Cukup refresh atau buka ulang aplikasi.
+   - Jika suatu saat tampilan tetap stale akibat cache lama, hapus **hanya** `Default\Cache` dan `Default\Code Cache` di `%LOCALAPPDATA%\SoundScope\webview\EBWebView\` (jangan hapus `Local Storage` atau data user lain).
+2. **Perubahan Backend / Desktop Shell (`src/*.rs`, `Cargo.toml`, `icon.ico`):**
+   - **Wajib** rebuild binary release: hentikan proses `soundscope.exe` yang sedang berjalan, lalu jalankan `cargo build --release`.
+   - Shortcut Windows (`SoundScope.lnk` → `SoundScope.vbs`) selalu menjalankan `target\release\soundscope.exe`.
+3. **Pelaporan ke User:**
+   - Di akhir setiap task, sebutkan secara singkat apakah user **cukup refresh / buka ulang aplikasi** atau **binary sudah di-rebuild ulang**.
