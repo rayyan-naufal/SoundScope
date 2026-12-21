@@ -330,8 +330,9 @@ export function createVisualizer(canvasEl, getAnalyser) {
     const cx = width / 2;
     const cy = height / 2;
     const minDim = Math.min(width, height);
+    const maxOuterRadius = minDim * 0.47;
     const baseRadius = minDim * 0.34;
-    const maxSpeak = minDim * 0.14;
+    const maxSpeak = Math.max(0, Math.min(minDim * 0.14, maxOuterRadius - baseRadius - 6));
 
     let bassSum = 0;
     let maxEnergy = 0;
@@ -360,16 +361,18 @@ export function createVisualizer(canvasEl, getAnalyser) {
     }
 
     const bassPulse = (bassSum / 10) * 14;
-    const rInner = baseRadius + bassPulse * 0.45;
+    const rInner = Math.min(baseRadius + bassPulse * 0.45, maxOuterRadius - 8);
+    const maxSpokeLen = Math.max(0, maxOuterRadius - rInner - 2);
 
-    // Outer ambient bloom
-    const bloom = ctx.createRadialGradient(cx, cy, rInner * 0.72, cx, cy, rInner + maxSpeak * 1.25);
+    // Outer ambient bloom (clamped inside canvas bounds so edges never clip)
+    const bloomRadius = Math.min(minDim * 0.49, rInner + maxSpeak * 1.25);
+    const bloom = ctx.createRadialGradient(cx, cy, rInner * 0.72, cx, cy, bloomRadius);
     bloom.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0)`);
     bloom.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, ${Math.min(0.28, 0.06 + maxEnergy * 0.22)})`);
     bloom.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
     ctx.fillStyle = bloom;
     ctx.beginPath();
-    ctx.arc(cx, cy, rInner + maxSpeak * 1.25, 0, Math.PI * 2);
+    ctx.arc(cx, cy, bloomRadius, 0, Math.PI * 2);
     ctx.fill();
 
     // Inner precision hairline circle
@@ -383,7 +386,7 @@ export function createVisualizer(canvasEl, getAnalyser) {
     const outerPts = [];
     for (let i = 0; i < HALO_BINS; i++) {
       const angle = (i / HALO_BINS) * Math.PI * 2 - Math.PI / 2 + phase * 0.08;
-      const len = 3 + haloLevels[i] * maxSpeak;
+      const len = Math.min(maxSpokeLen, 3 + haloLevels[i] * maxSpeak);
       const x1 = cx + Math.cos(angle) * (rInner + 2);
       const y1 = cy + Math.sin(angle) * (rInner + 2);
       const x2 = cx + Math.cos(angle) * (rInner + 2 + len);

@@ -1780,11 +1780,16 @@
   justify-content: center;
 }
 
+.ss-zen[data-viz="halo"] .ss-zen-art-stage {
+  width: clamp(200px, 28vh, 310px);
+  height: clamp(200px, 28vh, 310px);
+}
+
 .ss-zen-halo-canvas {
   position: absolute;
-  inset: -74px;
-  width: calc(100% + 148px);
-  height: calc(100% + 148px);
+  inset: -78px;
+  width: calc(100% + 156px);
+  height: calc(100% + 156px);
   pointer-events: none;
   z-index: 0;
   display: none;
@@ -1792,6 +1797,12 @@
 
 .ss-zen[data-viz="halo"] .ss-zen-halo-canvas {
   display: block;
+}
+
+.ss-zen[data-viz="halo"] .ss-zen-track-meta {
+  position: relative;
+  z-index: 2;
+  margin-top: 56px;
 }
 
 .ss-zen-cover-wrap {
@@ -2031,6 +2042,17 @@
 /* --------------------------------------------------------------------------
    4. RESPONSIVE BREAKPOINTS & REDUCED MOTION
    -------------------------------------------------------------------------- */
+@media (max-height: 760px) {
+  .ss-zen[data-viz="halo"] .ss-zen-art-stage {
+    width: clamp(168px, 24vh, 248px);
+    height: clamp(168px, 24vh, 248px);
+  }
+
+  .ss-zen[data-viz="halo"] .ss-zen-track-meta {
+    margin-top: 58px;
+  }
+}
+
 @media (max-width: 1023px) {
   .ss-dock {
     grid-template-columns: minmax(180px, 1fr) minmax(240px, 1.3fr) auto;
