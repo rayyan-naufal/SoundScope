@@ -1104,7 +1104,7 @@ export function renderAlbumDetailView(viewportEl, params = {}) {
                 <div class="ss-card-media">${renderCover(al.coverTrack, 'full')}</div>
                 <div class="ss-card-body">
                   <h3 class="ss-card-title" title="${escapeHtml(al.name)}">${escapeHtml(al.name)}</h3>
-                  <div class="ss-card-meta ss-mono">${al.year ? `${al.year} · ` : ''}${al.trackCount} ${escapeHtml(tr('tracks_unit', 'tracks', 'lagu'))}</div>
+                  <div class="ss-card-meta ss-mono">${al.year ? `${al.year} · ` : ''}${al.trackCount} ${escapeHtml(al.trackCount === 1 ? tr('track_unit', 'track', 'lagu') : tr('tracks_unit', 'tracks', 'lagu'))}</div>
                 </div>
               </article>
             `).join('')}
@@ -1315,7 +1315,7 @@ export function renderArtistDetailView(viewportEl, params = {}) {
                 </div>
                 <div class="ss-card-body">
                   <h3 class="ss-card-title" title="${escapeHtml(al.name)}">${escapeHtml(al.name)}</h3>
-                  <div class="ss-card-meta ss-mono">${al.year ? `${al.year} · ` : ''}${al.trackCount} ${escapeHtml(tr('tracks_unit', 'tracks', 'lagu'))}</div>
+                  <div class="ss-card-meta ss-mono">${al.year ? `${al.year} · ` : ''}${al.trackCount} ${escapeHtml(al.trackCount === 1 ? tr('track_unit', 'track', 'lagu') : tr('tracks_unit', 'tracks', 'lagu'))}</div>
                 </div>
               </article>
             `).join('')}

@@ -512,11 +512,13 @@
 
 .ss-shelf > .ss-card {
   flex: 0 0 174px;
+  min-width: 0;
   scroll-snap-align: start;
 }
 
 .ss-shelf--artists > .ss-artist-card {
   flex: 0 0 148px;
+  min-width: 0;
   scroll-snap-align: start;
 }
 
@@ -524,6 +526,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
   padding: 12px;
   border-radius: var(--r-lg);
   background: var(--bg-surface);
@@ -747,6 +750,7 @@
   align-items: center;
   text-align: center;
   gap: 10px;
+  min-width: 0;
   padding: 14px 10px;
   border-radius: var(--r-lg);
   background: transparent;
