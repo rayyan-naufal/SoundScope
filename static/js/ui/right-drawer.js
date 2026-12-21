@@ -26,6 +26,8 @@ import {
   shiftLyricsOffset,
   buildSaveLyricsPayload,
   providerBadgeText,
+  getDefaultLyricsProvider,
+  resolveDefaultLyrics,
 } from './lyrics-helpers.js';
 
 const PRESET_LIST = [
@@ -126,7 +128,8 @@ export function initRightDrawer(drawerEl) {
   let editingLyrics = false;
   let lyricsTrackId = null;
   let lyricsData = null;
-  let lyricsProvider = 'local';
+  let lyricsProvider = getDefaultLyricsProvider(store.getState());
+  let lyricsReqSeq = 0;
   let lyricsLoadingOnline = false;
   let lyricsCandidates = [];
   let lyricsShowCandidates = false;
@@ -275,40 +278,46 @@ export function initRightDrawer(drawerEl) {
     `;
   }
 
-  async function fetchLyricsForDrawer(trackId, force = false) {
+  async function fetchLyricsForDrawer(trackId, force = false, providerOverride = null) {
     if (trackId == null) {
+      lyricsReqSeq += 1;
       lyricsTrackId = null;
       lyricsData = null;
       lyricsCandidates = [];
       lyricsShowCandidates = false;
       lyricsSearchError = '';
+      lyricsLoadingOnline = false;
       return;
     }
+    const defaultProv = providerOverride || getDefaultLyricsProvider(store.getState());
     if (!force && lyricsCache.has(trackId)) {
       lyricsTrackId = trackId;
       lyricsData = lyricsCache.get(trackId);
-      lyricsProvider = lyricsData?._isOnlinePreview ? (lyricsData.source_provider || 'lrclib') : 'local';
+      lyricsProvider = lyricsData?._isOnlinePreview ? (lyricsData.source_provider || defaultProv) : 'local';
       return;
     }
+    const reqId = ++lyricsReqSeq;
     lyricsTrackId = trackId;
     lyricsData = null;
     lyricsCandidates = [];
     lyricsShowCandidates = false;
     lyricsSearchError = '';
-    lyricsProvider = 'local';
+    lyricsProvider = defaultProv;
+    lyricsLoadingOnline = defaultProv !== 'local';
     try {
-      const raw = await api.getLyrics(trackId);
-      const data = snapshotBaseLyrics(raw);
-      lyricsCache.set(trackId, data);
-      if (lyricsTrackId === trackId) {
-        lyricsData = data;
-        if (store.getState().ui.drawerTab === 'lyrics') renderLyricsTab(store.getState());
-      }
+      const resolved = await resolveDefaultLyrics(api, trackId, defaultProv);
+      if (lyricsReqSeq !== reqId || lyricsTrackId !== trackId) return;
+      lyricsLoadingOnline = false;
+      lyricsCache.set(trackId, resolved.data);
+      lyricsData = resolved.data;
+      lyricsProvider = resolved.provider;
+      if (store.getState().ui.drawerTab === 'lyrics') renderLyricsTab(store.getState());
     } catch {
-      if (lyricsTrackId === trackId) {
-        lyricsData = { has_lyrics: false, synced: false, lines: [], plain: '', offset_ms: 0 };
-        if (store.getState().ui.drawerTab === 'lyrics') renderLyricsTab(store.getState());
-      }
+      if (lyricsReqSeq !== reqId || lyricsTrackId !== trackId) return;
+      lyricsLoadingOnline = false;
+      lyricsData = { has_lyrics: false, synced: false, lines: [], plain: '', offset_ms: 0 };
+      lyricsProvider = 'local';
+      if (store.getState().ui.drawerTab === 'lyrics') renderLyricsTab(store.getState());
     }
   }
 
@@ -316,10 +325,12 @@ export function initRightDrawer(drawerEl) {
     const trackId = store.getState().player.currentTrackId;
     if (trackId == null) return;
     const prevProvider = lyricsProvider;
+    const reqId = ++lyricsReqSeq;
     lyricsProvider = provider;
     lyricsSearchError = '';
     if (provider === 'local') {
-      await fetchLyricsForDrawer(trackId, true);
+      await fetchLyricsForDrawer(trackId, true, 'local');
+      if (lyricsReqSeq !== reqId) return;
       if (lyricsData) store.emit('lyrics:updated', { trackId, lyrics: lyricsData });
       else renderLyricsTab(store.getState());
       return;
@@ -333,14 +344,14 @@ export function initRightDrawer(drawerEl) {
         _isOnlinePreview: true,
         _candidateId: res?.candidate_id || candidateId || '',
       });
-      if (lyricsTrackId !== trackId) return;
+      if (lyricsReqSeq !== reqId || lyricsTrackId !== trackId) return;
       lyricsLoadingOnline = false;
       lyricsCache.set(trackId, data);
       lyricsData = data;
       lyricsShowCandidates = false;
       store.emit('lyrics:updated', { trackId, lyrics: data });
     } catch (err) {
-      if (lyricsTrackId !== trackId) return;
+      if (lyricsReqSeq !== reqId || lyricsTrackId !== trackId) return;
       lyricsLoadingOnline = false;
       lyricsProvider = prevProvider;
       lyricsSearchError = err?.message || 'Failed fetching online lyrics';
@@ -1232,6 +1243,20 @@ export function initRightDrawer(drawerEl) {
           renderLyricsTab(store.getState());
         }
       }
+    }
+  });
+
+  store.on('lyrics:defaultProviderChanged', ({ provider }) => {
+    lyricsCache.clear();
+    lyricsData = null;
+    lyricsProvider = provider || getDefaultLyricsProvider(store.getState());
+    const st = store.getState();
+    const curId = st.player.currentTrackId;
+    if (st.ui.drawerTab === 'lyrics' && curId != null && !editingLyrics) {
+      fetchLyricsForDrawer(curId, true, lyricsProvider);
+      renderLyricsTab(st);
+    } else {
+      lyricsTrackId = null;
     }
   });
 

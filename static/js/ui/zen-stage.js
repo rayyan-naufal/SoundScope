@@ -18,6 +18,8 @@ import {
   shiftLyricsOffset,
   buildSaveLyricsPayload,
   providerBadgeText,
+  getDefaultLyricsProvider,
+  resolveDefaultLyrics,
 } from './lyrics-helpers.js';
 
 const lyricsCache = new Map();
@@ -246,7 +248,8 @@ export function initZenStage(zenEl) {
   let lastQueueSig = '';
   let lastLyricsTrackId = null;
   let currentLyricsData = null;
-  let zenLyricsProvider = 'local';
+  let zenLyricsProvider = getDefaultLyricsProvider(store.getState());
+  let zenLyricsReqSeq = 0;
   let zenShowCandidates = false;
   let lastActiveLyricIdx = -1;
   let userScrollingLyricsUntil = 0;
@@ -401,39 +404,43 @@ export function initZenStage(zenEl) {
     }
   }
 
-  async function loadZenLyrics(trackId, force = false) {
+  async function loadZenLyrics(trackId, force = false, providerOverride = null) {
     if (trackId == null) {
+      zenLyricsReqSeq += 1;
       currentLyricsData = null;
       lastLyricsTrackId = null;
       zenShowCandidates = false;
       renderZenLyrics(null);
       return;
     }
+    const defaultProv = providerOverride || getDefaultLyricsProvider(store.getState());
     if (!force && lastLyricsTrackId === trackId && currentLyricsData) return;
     lastLyricsTrackId = trackId;
     zenShowCandidates = false;
 
     if (!force && lyricsCache.has(trackId)) {
       currentLyricsData = lyricsCache.get(trackId);
-      zenLyricsProvider = currentLyricsData?._isOnlinePreview ? (currentLyricsData.source_provider || 'lrclib') : 'local';
+      zenLyricsProvider = currentLyricsData?._isOnlinePreview ? (currentLyricsData.source_provider || defaultProv) : 'local';
       renderZenLyrics(currentLyricsData);
       return;
     }
 
-    zenLyricsProvider = 'local';
+    const reqId = ++zenLyricsReqSeq;
+    zenLyricsProvider = defaultProv;
     lyricsBadge.textContent = '';
-    lyricsBody.innerHTML = `<div class="ss-empty-drawer"><p>Loading lyrics...</p></div>`;
+    lyricsBody.innerHTML = `<div class="ss-empty-drawer"><p>${escapeHtml(defaultProv !== 'local' ? t('lyrics_searching') : 'Loading lyrics...')}</p></div>`;
     syncZenLyricsControls();
     try {
-      const raw = await api.getLyrics(trackId);
-      const data = snapshotBaseLyrics(raw);
-      lyricsCache.set(trackId, data);
-      if (lastLyricsTrackId !== trackId) return;
-      currentLyricsData = data;
-      renderZenLyrics(data);
+      const resolved = await resolveDefaultLyrics(api, trackId, defaultProv);
+      if (zenLyricsReqSeq !== reqId || lastLyricsTrackId !== trackId) return;
+      lyricsCache.set(trackId, resolved.data);
+      currentLyricsData = resolved.data;
+      zenLyricsProvider = resolved.provider;
+      renderZenLyrics(resolved.data);
     } catch {
-      if (lastLyricsTrackId !== trackId) return;
+      if (zenLyricsReqSeq !== reqId || lastLyricsTrackId !== trackId) return;
       currentLyricsData = { has_lyrics: false, synced: false, lines: [], plain: '', offset_ms: 0 };
+      zenLyricsProvider = 'local';
       renderZenLyrics(currentLyricsData);
     }
   }
@@ -442,9 +449,11 @@ export function initZenStage(zenEl) {
     const trackId = store.getState().player.currentTrackId;
     if (trackId == null) return;
     const prevProvider = zenLyricsProvider;
+    const reqId = ++zenLyricsReqSeq;
     zenLyricsProvider = provider;
     if (provider === 'local') {
-      await loadZenLyrics(trackId, true);
+      await loadZenLyrics(trackId, true, 'local');
+      if (zenLyricsReqSeq !== reqId) return;
       if (currentLyricsData) store.emit('lyrics:updated', { trackId, lyrics: currentLyricsData });
       return;
     }
@@ -457,13 +466,13 @@ export function initZenStage(zenEl) {
         _isOnlinePreview: true,
         _candidateId: res?.candidate_id || candidateId || '',
       });
-      if (lastLyricsTrackId !== trackId) return;
+      if (zenLyricsReqSeq !== reqId || lastLyricsTrackId !== trackId) return;
       lyricsCache.set(trackId, data);
       currentLyricsData = data;
       zenShowCandidates = false;
       store.emit('lyrics:updated', { trackId, lyrics: data });
     } catch (err) {
-      if (lastLyricsTrackId !== trackId) return;
+      if (zenLyricsReqSeq !== reqId || lastLyricsTrackId !== trackId) return;
       zenLyricsProvider = prevProvider;
       showToast(err?.message || 'Failed fetching online lyrics', 'error');
       renderZenLyrics(currentLyricsData);
@@ -799,6 +808,18 @@ export function initZenStage(zenEl) {
         zenLyricsProvider = snap._isOnlinePreview ? (snap.source_provider || 'lrclib') : 'local';
         renderZenLyrics(snap);
       }
+    }
+  });
+  store.on('lyrics:defaultProviderChanged', ({ provider }) => {
+    lyricsCache.clear();
+    currentLyricsData = null;
+    zenLyricsProvider = provider || getDefaultLyricsProvider(store.getState());
+    const st = store.getState();
+    const curId = st.player.currentTrackId;
+    if (st.ui.zenOpen && curId != null) {
+      loadZenLyrics(curId, true, zenLyricsProvider);
+    } else {
+      lastLyricsTrackId = null;
     }
   });
   store.on('track:likeToggled', () => {

@@ -590,11 +590,15 @@ export function initSettingsModal(modalRootEl) {
         payload.gemini_api_key = typedKey;
       }
 
+      const prevLyricsProvider = store.getState().settings?.lyrics_provider || "lrclib";
       const res = await api.updateSettings(payload);
       const updated = res?.settings || { ...(store.getState().settings || {}), ...payload };
       if (typedKey.length > 0) updated.has_api_key = true;
       delete updated.gemini_api_key;
       store.setState({ settings: updated });
+      if ((updated.lyrics_provider || "lrclib") !== prevLyricsProvider) {
+        store.emit("lyrics:defaultProviderChanged", { provider: updated.lyrics_provider || "lrclib" });
+      }
 
       setTheme(draft.theme);
       setLanguage(draft.language);

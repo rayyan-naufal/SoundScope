@@ -149,3 +149,39 @@ export function providerBadgeText(data, tFn) {
   }
   return data.synced ? tFn('lyrics_synced_badge') : tFn('lyrics_plain_badge');
 }
+
+export function getDefaultLyricsProvider(state) {
+  const raw = String(state?.settings?.lyrics_provider || 'lrclib').trim().toLowerCase();
+  return LYRICS_PROVIDERS.some((p) => p.id === raw) ? raw : 'lrclib';
+}
+
+export async function resolveDefaultLyrics(api, trackId, defaultProvider) {
+  const provider = LYRICS_PROVIDERS.some((p) => p.id === defaultProvider) ? defaultProvider : 'lrclib';
+  const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+
+  if (provider !== 'local' && isOnline) {
+    try {
+      const res = await api.fetchOnlineLyrics(trackId, { provider, offsetMs: 0 });
+      if (res && res.has_lyrics) {
+        return {
+          data: snapshotBaseLyrics({
+            ...res,
+            _isOnlinePreview: true,
+            _candidateId: res.candidate_id || '',
+          }),
+          provider: res.source_provider || provider,
+          fallbackToLocal: false,
+        };
+      }
+    } catch {
+      // Offline, timeout, or provider error — fall back to local lyrics
+    }
+  }
+
+  const raw = await api.getLyrics(trackId);
+  return {
+    data: snapshotBaseLyrics(raw),
+    provider: 'local',
+    fallbackToLocal: provider !== 'local',
+  };
+}
