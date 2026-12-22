@@ -5,12 +5,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.rayyan.soundscope.player.data.local.SoundScopeDatabase
 import com.rayyan.soundscope.player.data.local.entity.TrackEntity
+import com.rayyan.soundscope.player.data.lyrics.LocalLyricsReader
 import com.rayyan.soundscope.player.data.lyrics.LrcParser
 import com.rayyan.soundscope.player.data.lyrics.LyricsCandidate
 import com.rayyan.soundscope.player.data.lyrics.LyricsPreferences
 import com.rayyan.soundscope.player.data.lyrics.LyricsProvider
 import com.rayyan.soundscope.player.data.lyrics.OnlineLyricsClient
 import com.rayyan.soundscope.player.data.lyrics.OnlineLyricsResult
+import com.rayyan.soundscope.player.data.preferences.AppPreferences
 import com.rayyan.soundscope.player.data.repository.MusicRepository
 import com.rayyan.soundscope.player.data.scanner.LocalAudioScanner
 import com.rayyan.soundscope.player.player.PlayerManager
@@ -48,8 +50,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     )
     private val lyricsClient = OnlineLyricsClient()
     private val lyricsPrefs = LyricsPreferences(application)
+    private val localLyricsReader = LocalLyricsReader(application)
+    private val appPrefs = AppPreferences.getInstance(application)
 
     val playerState: StateFlow<PlayerState> = playerManager.playerState
+
+    private val _defaultLyricsProvider = MutableStateFlow(lyricsPrefs.getDefaultProvider())
+    val defaultLyricsProvider: StateFlow<LyricsProvider> = _defaultLyricsProvider.asStateFlow()
 
     private val _isNowPlayingExpanded = MutableStateFlow(false)
     val isNowPlayingExpanded: StateFlow<Boolean> = _isNowPlayingExpanded.asStateFlow()
@@ -58,12 +65,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val isQueueSheetVisible: StateFlow<Boolean> = _isQueueSheetVisible.asStateFlow()
 
     private val _lyricsState = MutableStateFlow(
-        LyricsUiState(activeProvider = lyricsPrefs.getDefaultProvider())
+        LyricsUiState(activeProvider = _defaultLyricsProvider.value)
     )
     val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
 
     private var lyricsFetchJob: Job? = null
     private var lyricsSearchJob: Job? = null
+
+    init {
+        playerManager.onTrackPlayed = { track ->
+            viewModelScope.launch {
+                repository.recordTrackPlay(track.id)
+            }
+        }
+        playerManager.setAutoplayRadioEnabled(appPrefs.autoplayRadio.value)
+    }
 
     fun playTrack(track: TrackEntity, playlist: List<TrackEntity> = listOf(track)) {
         val index = playlist.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
@@ -108,6 +124,29 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun removeFromQueue(index: Int) {
         playerManager.removeFromQueue(index)
+    }
+
+    fun reorderQueue(fromIndex: Int, toIndex: Int) = playerManager.reorderQueue(fromIndex, toIndex)
+
+    fun setPlaybackSpeed(speed: Float) = playerManager.setPlaybackSpeed(speed)
+
+    fun setAutoplayRadio(enabled: Boolean) {
+        appPrefs.setAutoplayRadio(enabled)
+        playerManager.setAutoplayRadioEnabled(enabled)
+    }
+
+    fun setAutoplayRadioProvider(provider: (TrackEntity) -> List<TrackEntity>) {
+        playerManager.onAutoplayRadioRequest = provider
+    }
+
+    fun setDefaultLyricsProvider(provider: LyricsProvider) {
+        lyricsPrefs.setDefaultProvider(provider)
+        _defaultLyricsProvider.value = provider
+        _lyricsState.update { it.copy(activeProvider = provider) }
+        val currentTrack = playerState.value.currentTrack
+        if (currentTrack != null) {
+            loadLyricsForTrack(currentTrack, provider = provider, forceRefresh = true)
+        }
     }
 
     fun clearQueue() {
@@ -177,6 +216,46 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
 
+            if (provider == LyricsProvider.LOCAL) {
+                val localRes = localLyricsReader.readLocalLyrics(track)
+                if (_lyricsState.value.trackId != track.id) return@launch
+                if (localRes != null && localRes.hasLyrics) {
+                    if (isProviderSwitch) {
+                        lyricsPrefs.setDefaultProvider(LyricsProvider.LOCAL)
+                        _defaultLyricsProvider.value = LyricsProvider.LOCAL
+                    }
+                    _lyricsState.update {
+                        it.copy(
+                            activeProvider = LyricsProvider.LOCAL,
+                            isLoading = false,
+                            result = localRes,
+                            baseOffsetMs = localRes.baseOffsetMs,
+                            offsetMs = resolveEffectiveOffsetMs(localRes.baseOffsetMs, it.userOffsetMs),
+                            errorMessage = null
+                        )
+                    }
+                } else {
+                    val baseError = "No embedded or .lrc lyrics found locally"
+                    val msg = if (isProviderSwitch) {
+                        "$baseError — reverted to ${revertProvider.label}"
+                    } else {
+                        baseError
+                    }
+                    val revertedBase = if (isProviderSwitch) (previousResult?.baseOffsetMs ?: 0) else _lyricsState.value.baseOffsetMs
+                    _lyricsState.update {
+                        it.copy(
+                            activeProvider = if (isProviderSwitch) revertProvider else LyricsProvider.LOCAL,
+                            isLoading = false,
+                            result = if (isProviderSwitch) previousResult else it.result,
+                            baseOffsetMs = revertedBase,
+                            offsetMs = resolveEffectiveOffsetMs(revertedBase, it.userOffsetMs),
+                            errorMessage = msg
+                        )
+                    }
+                }
+                return@launch
+            }
+
             val fetched = lyricsClient.fetchLyrics(
                 provider = provider,
                 artist = track.artist,
@@ -186,6 +265,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
             // Guard against stale async completion after track changed
             if (_lyricsState.value.trackId != track.id) return@launch
+
+            if ((fetched.errorMessage != null || !fetched.hasLyrics) && !isProviderSwitch) {
+                val localFallback = localLyricsReader.readLocalLyrics(track)
+                if (_lyricsState.value.trackId != track.id) return@launch
+                if (localFallback != null && localFallback.hasLyrics) {
+                    _lyricsState.update {
+                        it.copy(
+                            activeProvider = LyricsProvider.LOCAL,
+                            isLoading = false,
+                            result = localFallback,
+                            baseOffsetMs = localFallback.baseOffsetMs,
+                            offsetMs = resolveEffectiveOffsetMs(localFallback.baseOffsetMs, it.userOffsetMs),
+                            errorMessage = null
+                        )
+                    }
+                    return@launch
+                }
+            }
 
             if (fetched.errorMessage != null) {
                 val msg = if (isProviderSwitch) {
@@ -209,6 +306,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
             if (isProviderSwitch && fetched.hasLyrics) {
                 lyricsPrefs.setDefaultProvider(provider)
+                _defaultLyricsProvider.value = provider
             }
 
             _lyricsState.update {
@@ -230,6 +328,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         customQuery: String? = null
     ) {
         lyricsSearchJob?.cancel()
+        if (provider == LyricsProvider.LOCAL) {
+            _lyricsState.update {
+                it.copy(
+                    trackId = track.id,
+                    isSearching = false,
+                    candidates = emptyList(),
+                    lastSearchProvider = LyricsProvider.LOCAL,
+                    lastQuery = "",
+                    errorMessage = null
+                )
+            }
+            return
+        }
         lyricsSearchJob = viewModelScope.launch {
             val durSec = track.durationMs.takeIf { it > 0L }?.let { it / 1000.0 }
             _lyricsState.update {
@@ -309,6 +420,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
             if (fetched.hasLyrics) {
                 lyricsPrefs.setDefaultProvider(candidate.provider)
+                _defaultLyricsProvider.value = candidate.provider
             }
             _lyricsState.update {
                 it.copy(

@@ -46,6 +46,9 @@ class MusicRepository(
     fun getRecentlyAddedFlow(limit: Int = 20): Flow<List<TrackEntity>> =
         trackDao.getRecentlyAddedFlow(limit)
 
+    fun getRecentlyPlayedFlow(limit: Int = 20): Flow<List<TrackEntity>> =
+        trackDao.getRecentlyPlayedFlow(limit)
+
     fun getLikedTracksFlow(): Flow<List<TrackEntity>> = trackDao.getLikedTracksFlow()
 
     fun searchTracksFlow(query: String): Flow<List<TrackEntity>> =
@@ -135,6 +138,10 @@ class MusicRepository(
         trackDao.updateHasLyrics(trackId, hasLyrics)
     }
 
+    suspend fun recordTrackPlay(trackId: Long, playedAt: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
+        trackDao.recordTrackPlay(trackId, playedAt)
+    }
+
     // --- Playlists Management ---
     fun getAllPlaylistsFlow(): Flow<List<PlaylistEntity>> =
         playlistDao.getAllPlaylistsFlow()
@@ -216,10 +223,13 @@ class MusicRepository(
                 mood = existing.mood?.takeIf { it.isNotBlank() } ?: scanned.mood,
                 tags = existing.tags?.takeIf { it.isNotBlank() } ?: scanned.tags,
                 tempo = existing.tempo?.takeIf { it.isNotBlank() } ?: scanned.tempo,
+                bitrate = if (scanned.bitrate > 0) scanned.bitrate else existing.bitrate,
                 isLiked = existing.isLiked,
                 isAiTagged = existing.isAiTagged,
                 hasLyrics = existing.hasLyrics || scanned.hasLyrics,
                 lyricsOffsetMs = existing.lyricsOffsetMs,
+                playCount = existing.playCount,
+                lastPlayedAt = existing.lastPlayedAt,
                 dateAdded = existing.dateAdded
             )
         }

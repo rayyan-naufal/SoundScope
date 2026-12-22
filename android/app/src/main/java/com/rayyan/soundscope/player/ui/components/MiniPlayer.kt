@@ -38,13 +38,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.rayyan.soundscope.player.data.local.entity.TrackEntity
 import com.rayyan.soundscope.player.ui.theme.ColorLiked
-import com.rayyan.soundscope.player.ui.theme.SoundScopeBorder
-import com.rayyan.soundscope.player.ui.theme.SoundScopePrimary
-import com.rayyan.soundscope.player.ui.theme.SoundScopeSurface
-import com.rayyan.soundscope.player.ui.theme.SoundScopeSurfaceElevated
-import com.rayyan.soundscope.player.ui.theme.TextMuted
-import com.rayyan.soundscope.player.ui.theme.TextPrimary
-import com.rayyan.soundscope.player.ui.theme.TextSecondary
+import com.rayyan.soundscope.player.ui.theme.soundScopeColors
 
 @Composable
 fun MiniPlayer(
@@ -58,6 +52,7 @@ fun MiniPlayer(
     onExpand: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = soundScopeColors()
     val progressFraction = if (durationMs > 0) {
         (progressMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
@@ -66,7 +61,7 @@ fun MiniPlayer(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-            .background(SoundScopeSurfaceElevated)
+            .background(colors.surfaceElevated)
             .clickable(onClick = onExpand)
     ) {
         // Linear Progress Bar on Top
@@ -75,8 +70,8 @@ fun MiniPlayer(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(2.dp),
-            color = SoundScopePrimary,
-            trackColor = SoundScopeBorder,
+            color = colors.primary,
+            trackColor = colors.border,
         )
 
         Row(
@@ -90,7 +85,7 @@ fun MiniPlayer(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(SoundScopeSurface),
+                    .background(colors.surface),
                 contentAlignment = Alignment.Center
             ) {
                 if (track.coverUriString != null) {
@@ -107,7 +102,7 @@ fun MiniPlayer(
                     Icon(
                         imageVector = Icons.Default.MusicNote,
                         contentDescription = null,
-                        tint = TextMuted,
+                        tint = colors.textTertiary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -121,7 +116,7 @@ fun MiniPlayer(
             ) {
                 Text(
                     text = track.title,
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -129,7 +124,7 @@ fun MiniPlayer(
                 )
                 Text(
                     text = track.artist,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -144,7 +139,7 @@ fun MiniPlayer(
                 Icon(
                     imageVector = if (track.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                     contentDescription = if (track.isLiked) "Remove ${track.title} from favorites" else "Add ${track.title} to favorites",
-                    tint = if (track.isLiked) ColorLiked else TextMuted,
+                    tint = if (track.isLiked) ColorLiked else colors.textTertiary,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -158,13 +153,13 @@ fun MiniPlayer(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(SoundScopePrimary),
+                        .background(colors.primary),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                         contentDescription = if (isPlaying) "Pause playback" else "Resume playback",
-                        tint = Color(0xFF101114),
+                        tint = if (colors.isLight) Color.White else Color(0xFF101114),
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -178,7 +173,7 @@ fun MiniPlayer(
                 Icon(
                     imageVector = Icons.Default.SkipNext,
                     contentDescription = "Skip to next track",
-                    tint = TextPrimary,
+                    tint = colors.textPrimary,
                     modifier = Modifier.size(22.dp)
                 )
             }

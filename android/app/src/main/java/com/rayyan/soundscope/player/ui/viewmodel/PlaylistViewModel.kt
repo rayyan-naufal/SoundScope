@@ -47,6 +47,37 @@ class PlaylistViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun renamePlaylist(playlistId: Long, newName: String, newDescription: String = "") {
+        if (newName.isBlank()) return
+        viewModelScope.launch {
+            repository.updatePlaylist(playlistId, newName, newDescription)
+        }
+    }
+
+    fun createPlaylistAndAddTrack(name: String, description: String = "", trackId: Long) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            val newId = repository.createPlaylist(name, description)
+            repository.addTrackToPlaylist(newId, trackId)
+        }
+    }
+
+    fun saveSmartMixAsPlaylist(
+        name: String,
+        description: String,
+        tracks: List<TrackEntity>,
+        onComplete: ((Long) -> Unit)? = null
+    ) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            val newId = repository.createPlaylist(name, description)
+            if (tracks.isNotEmpty()) {
+                repository.addTracksToPlaylist(newId, tracks.map { it.id })
+            }
+            onComplete?.invoke(newId)
+        }
+    }
+
     fun deletePlaylist(playlistId: Long) {
         viewModelScope.launch {
             repository.deletePlaylist(playlistId)

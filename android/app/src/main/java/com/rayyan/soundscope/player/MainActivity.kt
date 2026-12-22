@@ -11,11 +11,14 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import com.rayyan.soundscope.player.data.preferences.AppPreferences
 import com.rayyan.soundscope.player.ui.screens.MainScreen
 import com.rayyan.soundscope.player.ui.theme.SoundScopeTheme
 import com.rayyan.soundscope.player.ui.viewmodel.LibraryViewModel
@@ -54,7 +57,16 @@ class MainActivity : ComponentActivity() {
         checkAndRequestPermissions()
 
         setContent {
-            SoundScopeTheme {
+            val appPrefs = remember { AppPreferences.getInstance(this) }
+            val themeMode by appPrefs.themeMode.collectAsState()
+            val dynamicColor by appPrefs.dynamicColor.collectAsState()
+            val language by appPrefs.language.collectAsState()
+
+            SoundScopeTheme(
+                themeMode = themeMode,
+                dynamicColor = dynamicColor,
+                language = language
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -62,7 +74,9 @@ class MainActivity : ComponentActivity() {
                     MainScreen(
                         libraryViewModel = libraryViewModel,
                         playerViewModel = playerViewModel,
-                        playlistViewModel = playlistViewModel
+                        playlistViewModel = playlistViewModel,
+                        hasStoragePermission = hasStoragePermission,
+                        onRequestPermission = { checkAndRequestPermissions() }
                     )
                 }
             }
@@ -79,16 +93,23 @@ class MainActivity : ComponentActivity() {
             permissions.add(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
 
+        val audioGranted = ContextCompat.checkSelfPermission(
+            this,
+            requiredAudioPermission()
+        ) == PackageManager.PERMISSION_GRANTED
+
+        hasStoragePermission = audioGranted
+
         val allGranted = permissions.all {
             ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
         }
 
-        hasStoragePermission = allGranted
+        if (audioGranted) {
+            libraryViewModel.startAudioScan()
+        }
 
         if (!allGranted) {
             permissionLauncher.launch(permissions.toTypedArray())
-        } else {
-            libraryViewModel.startAudioScan()
         }
     }
 }

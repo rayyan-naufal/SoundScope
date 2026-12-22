@@ -1,5 +1,6 @@
 package com.rayyan.soundscope.player.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,7 +25,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
@@ -33,12 +36,16 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -60,32 +67,27 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rayyan.soundscope.player.data.local.entity.TrackEntity
 import com.rayyan.soundscope.player.ui.components.TrackRowItem
+import com.rayyan.soundscope.player.ui.i18n.AppStrings
+import com.rayyan.soundscope.player.ui.i18n.appStrings
 import com.rayyan.soundscope.player.ui.theme.ColorLiked
-import com.rayyan.soundscope.player.ui.theme.SoundScopeBackground
-import com.rayyan.soundscope.player.ui.theme.SoundScopeBorder
-import com.rayyan.soundscope.player.ui.theme.SoundScopeBorderSubtle
-import com.rayyan.soundscope.player.ui.theme.SoundScopePrimary
-import com.rayyan.soundscope.player.ui.theme.SoundScopePrimaryDim
-import com.rayyan.soundscope.player.ui.theme.SoundScopeSurface
-import com.rayyan.soundscope.player.ui.theme.SoundScopeSurfaceElevated
-import com.rayyan.soundscope.player.ui.theme.SoundScopeSurfaceHighlight
 import com.rayyan.soundscope.player.ui.theme.TempoFastColor
 import com.rayyan.soundscope.player.ui.theme.TempoMidColor
 import com.rayyan.soundscope.player.ui.theme.TempoSlowColor
 import com.rayyan.soundscope.player.ui.theme.TempoVeryFastColor
-import com.rayyan.soundscope.player.ui.theme.TextMuted
-import com.rayyan.soundscope.player.ui.theme.TextPrimary
-import com.rayyan.soundscope.player.ui.theme.TextSecondary
-import com.rayyan.soundscope.player.ui.theme.TextTertiary
+import com.rayyan.soundscope.player.ui.theme.soundScopeColors
 import com.rayyan.soundscope.player.ui.viewmodel.LibraryViewModel
 import com.rayyan.soundscope.player.ui.viewmodel.PlayerViewModel
+import com.rayyan.soundscope.player.ui.viewmodel.SortOrder
+import com.rayyan.soundscope.player.ui.viewmodel.TrackSortBy
 
 private enum class FilterSheetType {
     DECADE,
     PARENT_GENRE,
     GENRE,
     SUBGENRE,
+    MOOD,
     TEMPO
 }
 
@@ -94,8 +96,14 @@ private enum class FilterSheetType {
 fun SearchScreen(
     libraryViewModel: LibraryViewModel,
     playerViewModel: PlayerViewModel,
+    onOpenSettings: () -> Unit = {},
+    onRequestAddToPlaylist: (TrackEntity) -> Unit = {},
+    onShowTrackInfo: (TrackEntity) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val colors = soundScopeColors()
+    val strings = appStrings()
+
     val searchQuery by libraryViewModel.searchQuery.collectAsState()
     val searchResults by libraryViewModel.tracks.collectAsState()
     val filterOptions by libraryViewModel.filterOptions.collectAsState()
@@ -105,66 +113,88 @@ fun SearchScreen(
     val selectedParentGenre by libraryViewModel.selectedParentGenre.collectAsState()
     val selectedGenre by libraryViewModel.selectedGenre.collectAsState()
     val selectedSubGenre by libraryViewModel.selectedSubGenre.collectAsState()
+    val selectedMood by libraryViewModel.selectedMood.collectAsState()
     val selectedTempo by libraryViewModel.selectedTempo.collectAsState()
     val isLikedOnly by libraryViewModel.isLikedOnly.collectAsState()
+
+    val sortBy by libraryViewModel.sortBy.collectAsState()
+    val sortOrder by libraryViewModel.sortOrder.collectAsState()
 
     val playerState by playerViewModel.playerState.collectAsState()
 
     var activeSheet by remember { mutableStateOf<FilterSheetType?>(null) }
+    var showSortMenu by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(SoundScopeBackground)
+            .background(colors.background)
     ) {
         // --- 1. Top Header ---
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
+                .padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Filter & Search",
-                    color = TextPrimary,
+                    text = strings.searchTitle,
+                    color = colors.textPrimary,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = if (filterOptions.activeFilterCount > 0)
-                        "${filterOptions.activeFilterCount} active filters • ${searchResults.size} tracks"
+                        "${filterOptions.activeFilterCount} • ${searchResults.size} ${strings.tracks.lowercase()}"
                     else
-                        "Explore library by decade, genre, subgenre & tempo",
-                    color = TextTertiary,
+                        strings.searchPlaceholder,
+                    color = colors.textTertiary,
                     fontSize = 11.sp
                 )
             }
 
-            if (filterOptions.activeFilterCount > 0) {
-                Row(
-                    modifier = Modifier
-                        .height(30.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(SoundScopePrimaryDim)
-                        .border(1.dp, SoundScopePrimary.copy(alpha = 0.4f), RoundedCornerShape(15.dp))
-                        .clickable { libraryViewModel.clearAllFilters() }
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (filterOptions.activeFilterCount > 0) {
+                    Row(
+                        modifier = Modifier
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(colors.primary.copy(alpha = 0.14f))
+                            .border(1.dp, colors.primary.copy(alpha = 0.4f), RoundedCornerShape(15.dp))
+                            .clickable { libraryViewModel.clearAllFilters() }
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = strings.reset,
+                            tint = colors.primary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "${strings.reset} (${filterOptions.activeFilterCount})",
+                            color = colors.primary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.size(38.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = "Reset All Filters",
-                        tint = SoundScopePrimary,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Text(
-                        text = "Reset (${filterOptions.activeFilterCount})",
-                        color = SoundScopePrimary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = strings.navSettings,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -177,8 +207,8 @@ fun SearchScreen(
                 .padding(horizontal = 16.dp, vertical = 6.dp)
                 .height(44.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(SoundScopeSurfaceElevated)
-                .border(1.dp, SoundScopeBorderSubtle, RoundedCornerShape(10.dp))
+                .background(colors.surfaceElevated)
+                .border(1.dp, colors.border.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.CenterStart
         ) {
@@ -188,8 +218,8 @@ fun SearchScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.Search,
-                    contentDescription = "Search",
-                    tint = if (searchQuery.isNotEmpty()) SoundScopePrimary else TextSecondary,
+                    contentDescription = strings.searchTitle,
+                    tint = if (searchQuery.isNotEmpty()) colors.primary else colors.textSecondary,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
@@ -197,8 +227,8 @@ fun SearchScreen(
                 Box(modifier = Modifier.weight(1f)) {
                     if (searchQuery.isEmpty()) {
                         Text(
-                            text = "Search by title, artist, album, genre...",
-                            color = TextMuted,
+                            text = strings.searchPlaceholder,
+                            color = colors.textTertiary,
                             fontSize = 13.sp
                         )
                     }
@@ -207,11 +237,11 @@ fun SearchScreen(
                         onValueChange = { libraryViewModel.setSearchQuery(it) },
                         singleLine = true,
                         textStyle = TextStyle(
-                            color = TextPrimary,
+                            color = colors.textPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Normal
                         ),
-                        cursorBrush = SolidColor(SoundScopePrimary),
+                        cursorBrush = SolidColor(colors.primary),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -223,8 +253,8 @@ fun SearchScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Clear,
-                            contentDescription = "Clear search",
-                            tint = TextSecondary,
+                            contentDescription = strings.close,
+                            tint = colors.textSecondary,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -232,7 +262,7 @@ fun SearchScreen(
             }
         }
 
-        // --- 3. Cascading Taxonomy Filter Selectors (Decades, Parent Genre, Genre, Subgenre, Tempo) ---
+        // --- 3. Cascading Taxonomy Filter Selectors (Decade, Parent Genre, Genre, Subgenre, Mood, Tempo) ---
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -242,50 +272,54 @@ fun SearchScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 📅 Decades Chip
             SearchFilterChip(
                 icon = "📅",
-                label = "Decades",
+                label = strings.filterDecade,
                 selectedValue = selectedDecade,
                 count = if (selectedDecade != null) filterOptions.decadeCounts[selectedDecade] else null,
                 onClick = { activeSheet = FilterSheetType.DECADE },
                 onClear = { libraryViewModel.setDecadeFilter(null) }
             )
 
-            // 🏷️ Parent Genre Chip
             SearchFilterChip(
                 icon = "🏷️",
-                label = "Parent Genre",
+                label = strings.filterParentGenre,
                 selectedValue = selectedParentGenre,
                 count = if (selectedParentGenre != null) filterOptions.parentCounts[selectedParentGenre] else null,
                 onClick = { activeSheet = FilterSheetType.PARENT_GENRE },
                 onClear = { libraryViewModel.setParentGenreFilter(null) }
             )
 
-            // 🎸 Core Genre Chip (Cascading)
             SearchFilterChip(
                 icon = "🎸",
-                label = "Genre",
+                label = strings.filterGenre,
                 selectedValue = selectedGenre,
                 count = if (selectedGenre != null) filterOptions.genreCounts[selectedGenre] else null,
                 onClick = { activeSheet = FilterSheetType.GENRE },
                 onClear = { libraryViewModel.setGenreFilter(null) }
             )
 
-            // 🎛️ Sub-genre Chip (Cascading)
             SearchFilterChip(
                 icon = "🎛️",
-                label = "Subgenre",
+                label = strings.filterSubGenre,
                 selectedValue = selectedSubGenre,
                 count = if (selectedSubGenre != null) filterOptions.subGenreCounts[selectedSubGenre] else null,
                 onClick = { activeSheet = FilterSheetType.SUBGENRE },
                 onClear = { libraryViewModel.setSubGenreFilter(null) }
             )
 
-            // ⚡ Tempo Chip
+            SearchFilterChip(
+                icon = "🎭",
+                label = strings.filterMood,
+                selectedValue = selectedMood,
+                count = if (selectedMood != null) filterOptions.moodCounts[selectedMood] else null,
+                onClick = { activeSheet = FilterSheetType.MOOD },
+                onClear = { libraryViewModel.setMoodFilter(null) }
+            )
+
             SearchFilterChip(
                 icon = "⚡",
-                label = "Tempo",
+                label = strings.filterTempo,
                 selectedValue = selectedTempo,
                 count = if (selectedTempo != null) filterOptions.tempoCounts[selectedTempo] else null,
                 onClick = { activeSheet = FilterSheetType.TEMPO },
@@ -293,7 +327,7 @@ fun SearchScreen(
             )
         }
 
-        // --- 4. Quick Pills Row (Favorites + Tempo Quick Toggles) ---
+        // --- 4. Quick Pills Row (Liked + Tempo Quick Toggles) ---
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -303,7 +337,6 @@ fun SearchScreen(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Liked Only Pill
             QuickSearchPill(
                 isSelected = isLikedOnly,
                 onClick = { libraryViewModel.setLikedOnlyFilter(!isLikedOnly) },
@@ -312,20 +345,19 @@ fun SearchScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.Favorite,
-                    contentDescription = "Liked",
-                    tint = if (isLikedOnly) ColorLiked else TextMuted,
+                    contentDescription = strings.filterLiked,
+                    tint = if (isLikedOnly) ColorLiked else colors.textTertiary,
                     modifier = Modifier.size(12.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "Favorites",
+                    text = strings.filterLiked,
                     fontSize = 11.sp,
                     fontWeight = if (isLikedOnly) FontWeight.Bold else FontWeight.Normal,
-                    color = if (isLikedOnly) ColorLiked else TextSecondary
+                    color = if (isLikedOnly) ColorLiked else colors.textSecondary
                 )
             }
 
-            // Tempo Pills (Slow, Mid, Fast, Very Fast)
             val slowCount = filterOptions.tempoCounts["Slow"] ?: 0
             if (slowCount > 0 || selectedTempo == "Slow") {
                 QuickSearchPill(
@@ -338,7 +370,7 @@ fun SearchScreen(
                         text = "🐢 Slow ($slowCount)",
                         fontSize = 11.sp,
                         fontWeight = if (selectedTempo == "Slow") FontWeight.Bold else FontWeight.Normal,
-                        color = if (selectedTempo == "Slow") TempoSlowColor else TextSecondary
+                        color = if (selectedTempo == "Slow") TempoSlowColor else colors.textSecondary
                     )
                 }
             }
@@ -355,7 +387,7 @@ fun SearchScreen(
                         text = "🚶 Mid ($midCount)",
                         fontSize = 11.sp,
                         fontWeight = if (selectedTempo == "Mid-tempo") FontWeight.Bold else FontWeight.Normal,
-                        color = if (selectedTempo == "Mid-tempo") TempoMidColor else TextSecondary
+                        color = if (selectedTempo == "Mid-tempo") TempoMidColor else colors.textSecondary
                     )
                 }
             }
@@ -372,7 +404,7 @@ fun SearchScreen(
                         text = "⚡ Fast ($fastCount)",
                         fontSize = 11.sp,
                         fontWeight = if (selectedTempo == "Fast") FontWeight.Bold else FontWeight.Normal,
-                        color = if (selectedTempo == "Fast") TempoFastColor else TextSecondary
+                        color = if (selectedTempo == "Fast") TempoFastColor else colors.textSecondary
                     )
                 }
             }
@@ -389,26 +421,114 @@ fun SearchScreen(
                         text = "🔥 V.Fast ($vfastCount)",
                         fontSize = 11.sp,
                         fontWeight = if (selectedTempo == "Very Fast") FontWeight.Bold else FontWeight.Normal,
-                        color = if (selectedTempo == "Very Fast") TempoVeryFastColor else TextSecondary
+                        color = if (selectedTempo == "Very Fast") TempoVeryFastColor else colors.textSecondary
                     )
                 }
             }
         }
 
-        // --- 5. Action Bar (Results Count, Total Duration, Play All, Shuffle) ---
-        Row(
+        // --- 5. Results Summary & Sort Row + Action Buttons ---
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = "${searchResults.size} tracks • ${formatDurationSummary(filteredDurationMs)}",
-                color = TextSecondary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${searchResults.size} ${strings.tracks.lowercase()} • ${formatDurationSummary(filteredDurationMs)}",
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+
+                // Sort control chip + Asc/Desc toggle
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.surfaceElevated)
+                                .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                                .clickable { showSortMenu = true }
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = searchSortLabel(sortBy, strings),
+                                color = colors.textPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Icon(
+                                imageVector = Icons.Default.ArrowDropDown,
+                                contentDescription = strings.sortBy,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showSortMenu,
+                            onDismissRequest = { showSortMenu = false },
+                            modifier = Modifier.background(colors.surfaceElevated)
+                        ) {
+                            TrackSortBy.entries.forEach { option ->
+                                val isCurrentSort = sortBy == option
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = searchSortLabel(option, strings),
+                                            color = if (isCurrentSort) colors.primary else colors.textPrimary,
+                                            fontWeight = if (isCurrentSort) FontWeight.Bold else FontWeight.Normal,
+                                            fontSize = 13.sp
+                                        )
+                                    },
+                                    trailingIcon = if (isCurrentSort) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = colors.primary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    } else null,
+                                    onClick = {
+                                        libraryViewModel.setSortBy(option)
+                                        showSortMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    IconButton(
+                        onClick = { libraryViewModel.toggleSortOrder() },
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surfaceElevated)
+                            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                    ) {
+                        Icon(
+                            imageVector = if (sortOrder == SortOrder.ASC) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                            contentDescription = if (sortOrder == SortOrder.ASC) strings.sortAsc else strings.sortDesc,
+                            tint = colors.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
@@ -418,8 +538,8 @@ fun SearchScreen(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = SoundScopePrimary,
-                        contentColor = Color(0xFF101114)
+                        containerColor = colors.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
                     shape = RoundedCornerShape(20.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
@@ -431,7 +551,7 @@ fun SearchScreen(
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(3.dp))
-                    Text("Play All", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(strings.playAll, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
 
                 OutlinedButton(
@@ -441,19 +561,18 @@ fun SearchScreen(
                         }
                     },
                     shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, colors.border),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier
-                        .height(30.dp)
-                        .border(1.dp, SoundScopeBorder, RoundedCornerShape(20.dp))
+                    modifier = Modifier.height(30.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Shuffle,
                         contentDescription = null,
-                        tint = TextPrimary,
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(3.dp))
-                    Text("Shuffle", color = TextPrimary, fontSize = 11.sp)
+                    Text(strings.shuffle, color = colors.textPrimary, fontSize = 11.sp)
                 }
             }
         }
@@ -470,34 +589,25 @@ fun SearchScreen(
                     Icon(
                         imageVector = Icons.Default.FilterList,
                         contentDescription = null,
-                        tint = TextMuted,
+                        tint = colors.textTertiary,
                         modifier = Modifier.size(48.dp)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "No matching songs found",
-                        color = TextPrimary,
+                        text = strings.noMatchingTracks,
+                        color = colors.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = if (filterOptions.activeFilterCount > 0)
-                            "Try loosening your filters or resetting."
-                        else
-                            "Try searching with another keyword.",
-                        color = TextSecondary,
-                        fontSize = 12.sp
                     )
                     if (filterOptions.activeFilterCount > 0) {
                         Spacer(modifier = Modifier.height(16.dp))
                         Button(
                             onClick = { libraryViewModel.clearAllFilters() },
-                            colors = ButtonDefaults.buttonColors(containerColor = SoundScopePrimaryDim),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, SoundScopePrimary),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.primary.copy(alpha = 0.14f)),
+                            border = BorderStroke(1.dp, colors.primary),
                             shape = RoundedCornerShape(20.dp)
                         ) {
-                            Text("Clear All Filters", color = SoundScopePrimary, fontSize = 12.sp)
+                            Text(strings.clearAll, color = colors.primary, fontSize = 12.sp)
                         }
                     }
                 }
@@ -517,7 +627,8 @@ fun SearchScreen(
                         onLikeToggle = { isLiked -> libraryViewModel.toggleLike(track, isLiked) },
                         onPlayNext = { playerViewModel.playNext(track) },
                         onAddToQueue = { playerViewModel.addToQueue(track) },
-                        onAddToPlaylist = { },
+                        onAddToPlaylist = { onRequestAddToPlaylist(track) },
+                        onTrackInfo = { onShowTrackInfo(track) },
                         onStartRadio = {
                             val radioQueue = libraryViewModel.buildSongRadio(track)
                             if (radioQueue.isNotEmpty()) {
@@ -534,7 +645,7 @@ fun SearchScreen(
     activeSheet?.let { sheetType ->
         val (title, icon, items, counts, selectedValue, totalCount) = when (sheetType) {
             FilterSheetType.DECADE -> Sextuple(
-                "Select Decade",
+                strings.filterDecade,
                 "📅",
                 filterOptions.availableDecades,
                 filterOptions.decadeCounts,
@@ -542,7 +653,7 @@ fun SearchScreen(
                 filterOptions.totalBaseCount
             )
             FilterSheetType.PARENT_GENRE -> Sextuple(
-                "Select Parent Genre",
+                strings.filterParentGenre,
                 "🏷️",
                 filterOptions.availableParents,
                 filterOptions.parentCounts,
@@ -550,7 +661,7 @@ fun SearchScreen(
                 filterOptions.totalBaseCount
             )
             FilterSheetType.GENRE -> Sextuple(
-                "Select Core Genre",
+                strings.filterGenre,
                 "🎸",
                 filterOptions.availableGenres,
                 filterOptions.genreCounts,
@@ -558,15 +669,23 @@ fun SearchScreen(
                 filterOptions.parentCounts[selectedParentGenre] ?: filterOptions.totalBaseCount
             )
             FilterSheetType.SUBGENRE -> Sextuple(
-                "Select Subgenre",
+                strings.filterSubGenre,
                 "🎛️",
                 filterOptions.availableSubGenres,
                 filterOptions.subGenreCounts,
                 selectedSubGenre,
                 filterOptions.genreCounts[selectedGenre] ?: filterOptions.totalBaseCount
             )
+            FilterSheetType.MOOD -> Sextuple(
+                strings.filterMood,
+                "🎭",
+                filterOptions.availableMoods,
+                filterOptions.moodCounts,
+                selectedMood,
+                filterOptions.totalBaseCount
+            )
             FilterSheetType.TEMPO -> Sextuple(
-                "Select Tempo / Pace",
+                strings.filterTempo,
                 "⚡",
                 filterOptions.availableTempos,
                 filterOptions.tempoCounts,
@@ -589,6 +708,7 @@ fun SearchScreen(
                     FilterSheetType.PARENT_GENRE -> libraryViewModel.setParentGenreFilter(selectedItem)
                     FilterSheetType.GENRE -> libraryViewModel.setGenreFilter(selectedItem)
                     FilterSheetType.SUBGENRE -> libraryViewModel.setSubGenreFilter(selectedItem)
+                    FilterSheetType.MOOD -> libraryViewModel.setMoodFilter(selectedItem)
                     FilterSheetType.TEMPO -> libraryViewModel.setTempoFilter(selectedItem)
                 }
                 activeSheet = null
@@ -606,17 +726,18 @@ private fun SearchFilterChip(
     onClick: () -> Unit,
     onClear: () -> Unit
 ) {
+    val colors = soundScopeColors()
     val isActive = selectedValue != null
-    val displayText = if (isActive) "$icon $selectedValue ($count)" else "$icon $label"
+    val displayText = if (isActive) "$icon $selectedValue (${count ?: 0})" else "$icon $label"
 
     Row(
         modifier = Modifier
             .height(32.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (isActive) SoundScopePrimaryDim else SoundScopeSurfaceElevated)
+            .background(if (isActive) colors.primary.copy(alpha = 0.14f) else colors.surfaceElevated)
             .border(
                 1.dp,
-                if (isActive) SoundScopePrimary else SoundScopeBorder,
+                if (isActive) colors.primary else colors.border,
                 RoundedCornerShape(8.dp)
             )
             .clickable(onClick = onClick)
@@ -626,7 +747,7 @@ private fun SearchFilterChip(
     ) {
         Text(
             text = displayText,
-            color = if (isActive) SoundScopePrimary else TextSecondary,
+            color = if (isActive) colors.primary else colors.textSecondary,
             fontSize = 11.sp,
             fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal
         )
@@ -634,8 +755,8 @@ private fun SearchFilterChip(
         if (isActive) {
             Icon(
                 imageVector = Icons.Default.Close,
-                contentDescription = "Clear $label",
-                tint = SoundScopePrimary,
+                contentDescription = label,
+                tint = colors.primary,
                 modifier = Modifier
                     .size(14.dp)
                     .clickable(onClick = onClear)
@@ -644,7 +765,7 @@ private fun SearchFilterChip(
             Icon(
                 imageVector = Icons.Default.ArrowDropDown,
                 contentDescription = null,
-                tint = TextTertiary,
+                tint = colors.textTertiary,
                 modifier = Modifier.size(16.dp)
             )
         }
@@ -659,14 +780,15 @@ private fun QuickSearchPill(
     activeBg: Color,
     content: @Composable () -> Unit
 ) {
+    val colors = soundScopeColors()
     Row(
         modifier = Modifier
             .height(28.dp)
             .clip(CircleShape)
-            .background(if (isSelected) activeBg else SoundScopeSurfaceElevated)
+            .background(if (isSelected) activeBg else colors.surfaceElevated)
             .border(
                 1.dp,
-                if (isSelected) activeColor else SoundScopeBorderSubtle,
+                if (isSelected) activeColor else colors.border.copy(alpha = 0.65f),
                 CircleShape
             )
             .clickable(onClick = onClick)
@@ -690,6 +812,8 @@ private fun TaxonomyFilterBottomSheet(
     onDismiss: () -> Unit,
     onSelect: (String?) -> Unit
 ) {
+    val colors = soundScopeColors()
+    val strings = appStrings()
     var searchFilter by remember { mutableStateOf("") }
     val sheetState = rememberModalBottomSheetState()
 
@@ -701,7 +825,7 @@ private fun TaxonomyFilterBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = SoundScopeSurface,
+        containerColor = colors.surface,
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -709,7 +833,7 @@ private fun TaxonomyFilterBottomSheet(
                     .width(36.dp)
                     .height(4.dp)
                     .clip(CircleShape)
-                    .background(SoundScopeBorder)
+                    .background(colors.border)
             )
         }
     ) {
@@ -718,7 +842,6 @@ private fun TaxonomyFilterBottomSheet(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
-            // Title Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -726,15 +849,15 @@ private fun TaxonomyFilterBottomSheet(
             ) {
                 Text(
                     text = "$icon $title",
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
 
                 if (selectedValue != null) {
                     Text(
-                        text = "Clear selection",
-                        color = SoundScopePrimary,
+                        text = strings.clearAll,
+                        color = colors.primary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clickable { onSelect(null) }
@@ -742,23 +865,22 @@ private fun TaxonomyFilterBottomSheet(
                 }
             }
 
-            // In-sheet search box (useful when there are many genres/subgenres)
             if (items.size > 8) {
                 Spacer(modifier = Modifier.height(10.dp))
                 TextField(
                     value = searchFilter,
                     onValueChange = { searchFilter = it },
-                    placeholder = { Text("Filter options...", color = TextMuted, fontSize = 12.sp) },
+                    placeholder = { Text(strings.searchPlaceholder, color = colors.textTertiary, fontSize = 12.sp) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(46.dp)
                         .clip(RoundedCornerShape(8.dp)),
                     colors = TextFieldDefaults.colors(
-                        focusedContainerColor = SoundScopeSurfaceElevated,
-                        unfocusedContainerColor = SoundScopeSurfaceElevated,
-                        cursorColor = SoundScopePrimary,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
+                        focusedContainerColor = colors.surfaceElevated,
+                        unfocusedContainerColor = colors.surfaceElevated,
+                        cursorColor = colors.primary,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent
                     ),
@@ -768,28 +890,26 @@ private fun TaxonomyFilterBottomSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Option List
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(340.dp)
             ) {
-                // "All" option
                 item {
                     val isAllSelected = selectedValue == null
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (isAllSelected) SoundScopePrimaryDim else Color.Transparent)
+                            .background(if (isAllSelected) colors.primary.copy(alpha = 0.14f) else Color.Transparent)
                             .clickable { onSelect(null) }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "All ($totalCount)",
-                            color = if (isAllSelected) SoundScopePrimary else TextPrimary,
+                            text = "${strings.all} ($totalCount)",
+                            color = if (isAllSelected) colors.primary else colors.textPrimary,
                             fontWeight = if (isAllSelected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 14.sp
                         )
@@ -798,14 +918,13 @@ private fun TaxonomyFilterBottomSheet(
                             Icon(
                                 imageVector = Icons.Default.Check,
                                 contentDescription = null,
-                                tint = SoundScopePrimary,
+                                tint = colors.primary,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                     }
                 }
 
-                // Individual taxonomy options
                 items(filteredItems, key = { it }) { item ->
                     val isItemSelected = selectedValue == item
                     val count = counts[item] ?: 0
@@ -814,7 +933,7 @@ private fun TaxonomyFilterBottomSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (isItemSelected) SoundScopePrimaryDim else Color.Transparent)
+                            .background(if (isItemSelected) colors.primary.copy(alpha = 0.14f) else Color.Transparent)
                             .clickable { onSelect(item) }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -822,7 +941,7 @@ private fun TaxonomyFilterBottomSheet(
                     ) {
                         Text(
                             text = item,
-                            color = if (isItemSelected) SoundScopePrimary else TextPrimary,
+                            color = if (isItemSelected) colors.primary else colors.textPrimary,
                             fontWeight = if (isItemSelected) FontWeight.Bold else FontWeight.Normal,
                             fontSize = 14.sp
                         )
@@ -833,14 +952,14 @@ private fun TaxonomyFilterBottomSheet(
                         ) {
                             Text(
                                 text = "($count)",
-                                color = if (isItemSelected) SoundScopePrimary else TextTertiary,
+                                color = if (isItemSelected) colors.primary else colors.textTertiary,
                                 fontSize = 12.sp
                             )
                             if (isItemSelected) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = null,
-                                    tint = SoundScopePrimary,
+                                    tint = colors.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -850,6 +969,16 @@ private fun TaxonomyFilterBottomSheet(
             }
         }
     }
+}
+
+private fun searchSortLabel(sortBy: TrackSortBy, strings: AppStrings): String = when (sortBy) {
+    TrackSortBy.TITLE -> strings.sortTitle
+    TrackSortBy.ARTIST -> strings.sortArtist
+    TrackSortBy.ALBUM -> strings.sortAlbum
+    TrackSortBy.DATE_ADDED -> strings.sortDateAdded
+    TrackSortBy.DURATION -> strings.sortDuration
+    TrackSortBy.YEAR -> strings.sortYear
+    TrackSortBy.PLAY_COUNT -> strings.sortPlayCount
 }
 
 private fun formatDurationSummary(durationMs: Long): String {

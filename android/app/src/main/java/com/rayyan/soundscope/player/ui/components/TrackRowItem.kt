@@ -41,15 +41,10 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.rayyan.soundscope.player.data.local.entity.TrackEntity
+import com.rayyan.soundscope.player.ui.i18n.appStrings
+import com.rayyan.soundscope.player.ui.theme.ColorDanger
 import com.rayyan.soundscope.player.ui.theme.ColorLiked
-import com.rayyan.soundscope.player.ui.theme.SoundScopePrimary
-import com.rayyan.soundscope.player.ui.theme.SoundScopeSurface
-import com.rayyan.soundscope.player.ui.theme.SoundScopeSurfaceElevated
-import com.rayyan.soundscope.player.ui.theme.SoundScopeSurfaceHighlight
-import com.rayyan.soundscope.player.ui.theme.TextMuted
-import com.rayyan.soundscope.player.ui.theme.TextPrimary
-import com.rayyan.soundscope.player.ui.theme.TextSecondary
-import com.rayyan.soundscope.player.ui.theme.TextTertiary
+import com.rayyan.soundscope.player.ui.theme.soundScopeColors
 
 @Composable
 fun TrackRowItem(
@@ -62,12 +57,16 @@ fun TrackRowItem(
     onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onStartRadio: (() -> Unit)? = null,
+    onTrackInfo: (() -> Unit)? = null,
+    onRemoveFromPlaylist: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val colors = soundScopeColors()
+    val strings = appStrings()
     var showMenu by remember { mutableStateOf(false) }
 
     val bgColor = if (isCurrentTrack) {
-        SoundScopeSurfaceHighlight.copy(alpha = 0.5f)
+        colors.surfaceHighlight.copy(alpha = 0.5f)
     } else {
         Color.Transparent
     }
@@ -85,7 +84,7 @@ fun TrackRowItem(
             modifier = Modifier
                 .size(48.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(SoundScopeSurfaceElevated),
+                .background(colors.surfaceElevated),
             contentAlignment = Alignment.Center
         ) {
             if (track.coverUriString != null) {
@@ -102,7 +101,7 @@ fun TrackRowItem(
                 Icon(
                     imageVector = Icons.Default.MusicNote,
                     contentDescription = null,
-                    tint = TextMuted,
+                    tint = colors.textTertiary,
                     modifier = Modifier.size(24.dp)
                 )
             }
@@ -117,7 +116,7 @@ fun TrackRowItem(
                     Icon(
                         imageVector = Icons.Default.MusicNote,
                         contentDescription = "Playing",
-                        tint = SoundScopePrimary,
+                        tint = colors.primary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -132,7 +131,7 @@ fun TrackRowItem(
         ) {
             Text(
                 text = track.title,
-                color = if (isCurrentTrack) SoundScopePrimary else TextPrimary,
+                color = if (isCurrentTrack) colors.primary else colors.textPrimary,
                 fontSize = 14.sp,
                 fontWeight = if (isCurrentTrack) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,
@@ -145,7 +144,7 @@ fun TrackRowItem(
             ) {
                 Text(
                     text = track.artist,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -184,7 +183,7 @@ fun TrackRowItem(
         // Duration
         Text(
             text = formatDuration(track.durationMs),
-            color = TextTertiary,
+            color = colors.textTertiary,
             fontSize = 11.sp
         )
 
@@ -196,7 +195,7 @@ fun TrackRowItem(
             Icon(
                 imageVector = if (track.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                 contentDescription = if (track.isLiked) "Remove ${track.title} from favorites" else "Add ${track.title} to favorites",
-                tint = if (track.isLiked) ColorLiked else TextMuted,
+                tint = if (track.isLiked) ColorLiked else colors.textTertiary,
                 modifier = Modifier.size(19.dp)
             )
         }
@@ -210,7 +209,7 @@ fun TrackRowItem(
                 Icon(
                     imageVector = Icons.Default.MoreVert,
                     contentDescription = "More options for ${track.title}",
-                    tint = TextSecondary,
+                    tint = colors.textSecondary,
                     modifier = Modifier.size(19.dp)
                 )
             }
@@ -218,11 +217,11 @@ fun TrackRowItem(
             DropdownMenu(
                 expanded = showMenu,
                 onDismissRequest = { showMenu = false },
-                modifier = Modifier.background(SoundScopeSurfaceElevated)
+                modifier = Modifier.background(colors.surfaceElevated)
             ) {
                 if (onStartRadio != null) {
                     DropdownMenuItem(
-                        text = { Text("📻 Start Song Radio", color = SoundScopePrimary, fontWeight = FontWeight.SemiBold) },
+                        text = { Text("📻 ${strings.startSongRadio}", color = colors.primary, fontWeight = FontWeight.SemiBold) },
                         onClick = {
                             showMenu = false
                             onStartRadio()
@@ -230,26 +229,44 @@ fun TrackRowItem(
                     )
                 }
                 DropdownMenuItem(
-                    text = { Text("Play Next", color = TextPrimary) },
+                    text = { Text(strings.playNext, color = colors.textPrimary) },
                     onClick = {
                         showMenu = false
                         onPlayNext()
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("Add to Queue", color = TextPrimary) },
+                    text = { Text(strings.addToQueue, color = colors.textPrimary) },
                     onClick = {
                         showMenu = false
                         onAddToQueue()
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("Add to Playlist", color = TextPrimary) },
+                    text = { Text(strings.addToPlaylist, color = colors.textPrimary) },
                     onClick = {
                         showMenu = false
                         onAddToPlaylist()
                     }
                 )
+                if (onTrackInfo != null) {
+                    DropdownMenuItem(
+                        text = { Text(strings.trackInfo, color = colors.textPrimary) },
+                        onClick = {
+                            showMenu = false
+                            onTrackInfo()
+                        }
+                    )
+                }
+                if (onRemoveFromPlaylist != null) {
+                    DropdownMenuItem(
+                        text = { Text(strings.removeFromPlaylist, color = ColorDanger) },
+                        onClick = {
+                            showMenu = false
+                            onRemoveFromPlaylist()
+                        }
+                    )
+                }
             }
         }
     }

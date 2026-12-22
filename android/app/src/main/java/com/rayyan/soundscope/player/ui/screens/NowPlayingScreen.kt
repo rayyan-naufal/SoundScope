@@ -16,9 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,11 +25,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MusicNote
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -75,6 +77,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,6 +89,8 @@ import com.rayyan.soundscope.player.data.lyrics.LrcParser
 import com.rayyan.soundscope.player.data.lyrics.LyricsCandidate
 import com.rayyan.soundscope.player.data.lyrics.LyricsProvider
 import com.rayyan.soundscope.player.data.lyrics.OnlineLyricsClient
+import com.rayyan.soundscope.player.data.preferences.AppPreferences
+import com.rayyan.soundscope.player.data.preferences.LyricsFontSize
 import com.rayyan.soundscope.player.player.RepeatMode
 import com.rayyan.soundscope.player.ui.components.CompactChoiceChip
 import com.rayyan.soundscope.player.ui.components.GenreBadge
@@ -93,36 +98,54 @@ import com.rayyan.soundscope.player.ui.components.MoodBadge
 import com.rayyan.soundscope.player.ui.components.RadioTuningControls
 import com.rayyan.soundscope.player.ui.components.TempoBadge
 import com.rayyan.soundscope.player.ui.components.formatDuration
+import com.rayyan.soundscope.player.ui.i18n.appStrings
 import com.rayyan.soundscope.player.ui.theme.ColorDanger
 import com.rayyan.soundscope.player.ui.theme.ColorLiked
-import com.rayyan.soundscope.player.ui.theme.SoundScopeBackground
-import com.rayyan.soundscope.player.ui.theme.SoundScopeBorder
-import com.rayyan.soundscope.player.ui.theme.SoundScopePrimary
-import com.rayyan.soundscope.player.ui.theme.SoundScopeSurface
-import com.rayyan.soundscope.player.ui.theme.SoundScopeSurfaceElevated
-import com.rayyan.soundscope.player.ui.theme.TextMuted
-import com.rayyan.soundscope.player.ui.theme.TextPrimary
-import com.rayyan.soundscope.player.ui.theme.TextSecondary
-import com.rayyan.soundscope.player.ui.theme.TextTertiary
+import com.rayyan.soundscope.player.ui.theme.soundScopeColors
 import com.rayyan.soundscope.player.ui.viewmodel.LibraryViewModel
 import com.rayyan.soundscope.player.ui.viewmodel.LyricsUiState
 import com.rayyan.soundscope.player.ui.viewmodel.PlayerViewModel
+import kotlin.math.abs
+
+private val PLAYBACK_SPEEDS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+
+private fun formatSpeed(speed: Float): String {
+    val rounded = ((speed * 100f).toInt()) / 100f
+    return if (abs(rounded - rounded.toInt()) < 0.01f) {
+        "${rounded.toInt()}.0x"
+    } else if (abs(rounded * 10f - (rounded * 10f).toInt()) < 0.01f) {
+        String.format("%.1fx", rounded)
+    } else {
+        String.format("%.2fx", rounded)
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NowPlayingScreen(
     playerViewModel: PlayerViewModel,
+    libraryViewModel: LibraryViewModel,
     onCollapse: () -> Unit,
-    libraryViewModel: LibraryViewModel? = null,
+    onRequestAddToPlaylist: (TrackEntity) -> Unit = {},
+    onShowTrackInfo: (TrackEntity) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val colors = soundScopeColors()
+    val strings = appStrings()
+    val context = LocalContext.current
+    val appPrefs = remember(context) { AppPreferences.getInstance(context) }
+    val lyricsFontSize by appPrefs.lyricsFontSize.collectAsState()
+
     val playerState by playerViewModel.playerState.collectAsState()
     val lyricsState by playerViewModel.lyricsState.collectAsState()
     val track = playerState.currentTrack ?: return
 
+    val onPrimaryColor = if (colors.isLight) Color.White else Color(0xFF101114)
+
     var isDraggingSlider by remember { mutableStateOf(false) }
     var sliderPosition by remember { mutableFloatStateOf(0f) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showSpeedDialog by remember { mutableStateOf(false) }
     var showLyricsTab by remember { mutableStateOf(false) }
     var showCandidateDialog by remember { mutableStateOf(false) }
     var showRadioDialog by remember { mutableStateOf(false) }
@@ -134,7 +157,7 @@ fun NowPlayingScreen(
     }
     val durationMs = playerState.durationMs.coerceAtLeast(1L)
 
-    // Auto-fetch online lyrics when Lyrics tab is open and track changes
+    // Auto-fetch lyrics when Lyrics tab is open and track changes
     LaunchedEffect(track.id, showLyricsTab) {
         if (showLyricsTab) {
             playerViewModel.loadLyricsForTrack(track)
@@ -144,23 +167,30 @@ fun NowPlayingScreen(
     val activeResult = lyricsState.result?.takeIf { lyricsState.trackId == track.id }
     val statusHeader = when {
         lyricsState.isLoading && lyricsState.trackId == track.id ->
-            "FETCHING ${lyricsState.activeProvider.label.uppercase()}..."
+            "${lyricsState.activeProvider.label.uppercase()}..."
         activeResult != null && activeResult.hasLyrics -> {
             val syncSuffix = if (activeResult.synced) "" else " · NO SYNC"
-            "LYRICS · ${activeResult.provider.label.uppercase()}$syncSuffix"
+            "${strings.lyricsTab.uppercase()} · ${activeResult.provider.label.uppercase()}$syncSuffix"
         }
-        else -> "LOCAL AUDIO"
+        else -> strings.nowPlaying.uppercase()
+    }
+
+    val topGradientColor = if (colors.isLight) {
+        colors.surfaceHighlight.copy(alpha = 0.7f)
+    } else {
+        colors.primary.copy(alpha = 0.12f)
     }
 
     Column(
         modifier = modifier
             .fillMaxSize()
+            .background(colors.background)
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF1F1A14),
-                        SoundScopeBackground,
-                        SoundScopeBackground
+                        topGradientColor,
+                        colors.background,
+                        colors.background
                     )
                 )
             )
@@ -177,19 +207,21 @@ fun NowPlayingScreen(
             IconButton(onClick = onCollapse) {
                 Icon(
                     imageVector = Icons.Default.KeyboardArrowDown,
-                    contentDescription = "Collapse",
-                    tint = TextPrimary,
+                    contentDescription = strings.back,
+                    tint = colors.textPrimary,
                     modifier = Modifier.size(30.dp)
                 )
             }
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 6.dp)
             ) {
                 Text(
                     text = statusHeader,
-                    color = SoundScopePrimary,
+                    color = colors.primary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp,
@@ -198,7 +230,7 @@ fun NowPlayingScreen(
                 )
                 Text(
                     text = track.album,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -206,30 +238,28 @@ fun NowPlayingScreen(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (libraryViewModel != null) {
-                    IconButton(onClick = { showRadioDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Radio,
-                            contentDescription = "Song Radio",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
+                IconButton(onClick = { showRadioDialog = true }) {
+                    Icon(
+                        imageVector = Icons.Default.Radio,
+                        contentDescription = strings.startSongRadio,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(21.dp)
+                    )
                 }
                 IconButton(onClick = { showSleepTimerDialog = true }) {
                     val isTimerActive = playerState.sleepTimerMinutes != null
                     Icon(
                         imageVector = Icons.Default.Bedtime,
-                        contentDescription = "Sleep Timer",
-                        tint = if (isTimerActive) SoundScopePrimary else TextSecondary,
+                        contentDescription = strings.sleepTimer,
+                        tint = if (isTimerActive) colors.primary else colors.textSecondary,
                         modifier = Modifier.size(21.dp)
                     )
                 }
                 IconButton(onClick = { playerViewModel.setQueueSheetVisible(true) }) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                        contentDescription = "Queue",
-                        tint = TextPrimary,
+                        contentDescription = strings.queueTitle,
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(23.dp)
                     )
                 }
@@ -246,40 +276,95 @@ fun NowPlayingScreen(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(20.dp))
-                    .background(SoundScopeSurface)
-                    .border(1.dp, SoundScopeBorder, RoundedCornerShape(20.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.border, RoundedCornerShape(20.dp))
                     .padding(3.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 CompactChoiceChip(
-                    label = "Cover",
+                    label = strings.coverTab,
                     selected = !showLyricsTab,
                     onClick = { showLyricsTab = false }
                 )
                 CompactChoiceChip(
-                    label = "Lyrics",
+                    label = strings.lyricsTab,
                     selected = showLyricsTab,
                     onClick = { showLyricsTab = true }
                 )
             }
         }
 
+        // --- Playback Speed Selection Dialog ---
+        if (showSpeedDialog) {
+            AlertDialog(
+                onDismissRequest = { showSpeedDialog = false },
+                title = {
+                    Text(
+                        text = strings.playbackSpeed,
+                        color = colors.textPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        PLAYBACK_SPEEDS.forEach { speed ->
+                            val isSelected = abs(playerState.playbackSpeed - speed) < 0.01f
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        playerViewModel.setPlaybackSpeed(speed)
+                                        showSpeedDialog = false
+                                    }
+                                    .padding(vertical = 11.dp, horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = formatSpeed(speed),
+                                    color = if (isSelected) colors.primary else colors.textPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                )
+                                if (abs(speed - 1.0f) < 0.01f) {
+                                    Text(
+                                        text = "Normal",
+                                        color = colors.textTertiary,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showSpeedDialog = false }) {
+                        Text(strings.close, color = colors.primary)
+                    }
+                },
+                containerColor = colors.surface,
+                shape = RoundedCornerShape(16.dp)
+            )
+        }
+
         // --- Sleep Timer Selection Dialog ---
         if (showSleepTimerDialog) {
             val options = listOf(
-                Pair("Off", 0),
-                Pair("15 Minutes", 15),
-                Pair("30 Minutes", 30),
-                Pair("45 Minutes", 45),
-                Pair("60 Minutes", 60),
-                Pair("End of This Track", -1)
+                Pair(strings.sleepTimerOff, 0),
+                Pair("15 min", 15),
+                Pair("30 min", 30),
+                Pair("45 min", 45),
+                Pair("60 min", 60),
+                Pair(strings.sleepTimerEndOfTrack, -1)
             )
             AlertDialog(
                 onDismissRequest = { showSleepTimerDialog = false },
                 title = {
                     Text(
-                        text = "Sleep Timer",
-                        color = TextPrimary,
+                        text = strings.sleepTimer,
+                        color = colors.textPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -305,7 +390,7 @@ fun NowPlayingScreen(
                             ) {
                                 Text(
                                     text = label,
-                                    color = if (isSelected) SoundScopePrimary else TextPrimary,
+                                    color = if (isSelected) colors.primary else colors.textPrimary,
                                     fontSize = 15.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                                 )
@@ -319,7 +404,7 @@ fun NowPlayingScreen(
                                     }
                                     Text(
                                         text = statusText,
-                                        color = SoundScopePrimary,
+                                        color = colors.primary,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -330,24 +415,24 @@ fun NowPlayingScreen(
                 },
                 confirmButton = {
                     TextButton(onClick = { showSleepTimerDialog = false }) {
-                        Text("Close", color = SoundScopePrimary)
+                        Text(strings.close, color = colors.primary)
                     }
                 },
-                containerColor = SoundScopeSurface,
+                containerColor = colors.surface,
                 shape = RoundedCornerShape(16.dp)
             )
         }
 
         // --- Song Radio Options Dialog ---
-        if (showRadioDialog && libraryViewModel != null) {
+        if (showRadioDialog) {
             val radioMode by libraryViewModel.radioMode.collectAsState()
             val radioEraMode by libraryViewModel.radioEraMode.collectAsState()
             AlertDialog(
                 onDismissRequest = { showRadioDialog = false },
                 title = {
                     Text(
-                        text = "Song Radio",
-                        color = TextPrimary,
+                        text = strings.startSongRadio,
+                        color = colors.textPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -355,8 +440,8 @@ fun NowPlayingScreen(
                 text = {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = "Seed: ${track.title} — ${track.artist}",
-                            color = TextSecondary,
+                            text = "${track.title} — ${track.artist}",
+                            color = colors.textSecondary,
                             fontSize = 12.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -380,20 +465,20 @@ fun NowPlayingScreen(
                             showRadioDialog = false
                         },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = SoundScopePrimary,
-                            contentColor = Color(0xFF101114)
+                            containerColor = colors.primary,
+                            contentColor = onPrimaryColor
                         ),
                         shape = RoundedCornerShape(16.dp)
                     ) {
-                        Text("Start Radio", fontWeight = FontWeight.Bold)
+                        Text(strings.startSongRadio, fontWeight = FontWeight.Bold)
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { showRadioDialog = false }) {
-                        Text("Cancel", color = TextSecondary)
+                        Text(strings.cancel, color = colors.textSecondary)
                     }
                 },
-                containerColor = SoundScopeSurface,
+                containerColor = colors.surface,
                 shape = RoundedCornerShape(16.dp)
             )
         }
@@ -424,12 +509,21 @@ fun NowPlayingScreen(
                 track = track,
                 lyricsState = lyricsState,
                 currentPositionMs = currentMs,
+                lyricsFontSize = lyricsFontSize,
+                onCycleFontSize = { step ->
+                    val sizes = LyricsFontSize.entries
+                    val idx = sizes.indexOf(lyricsFontSize).coerceAtLeast(0)
+                    val nextIdx = (idx + step).coerceIn(0, sizes.lastIndex)
+                    appPrefs.setLyricsFontSize(sizes[nextIdx])
+                },
                 onSelectProvider = { provider ->
                     playerViewModel.loadLyricsForTrack(track, provider, forceRefresh = true)
                 },
                 onOpenCandidates = {
-                    showCandidateDialog = true
-                    playerViewModel.searchLyricsCandidates(track, lyricsState.activeProvider)
+                    if (lyricsState.activeProvider != LyricsProvider.LOCAL) {
+                        showCandidateDialog = true
+                        playerViewModel.searchLyricsCandidates(track, lyricsState.activeProvider)
+                    }
                 },
                 onSeekTo = { ms -> playerViewModel.seekTo(ms) },
                 onNudgeOffset = { deltaMs -> playerViewModel.nudgeLyricsOffset(track, deltaMs) },
@@ -450,7 +544,7 @@ fun NowPlayingScreen(
                     .padding(horizontal = 16.dp)
                     .aspectRatio(1f)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(SoundScopeSurfaceElevated),
+                    .background(colors.surfaceElevated),
                 contentAlignment = Alignment.Center
             ) {
                 if (track.coverUriString != null) {
@@ -467,7 +561,7 @@ fun NowPlayingScreen(
                     Icon(
                         imageVector = Icons.Default.MusicNote,
                         contentDescription = null,
-                        tint = TextMuted,
+                        tint = colors.textTertiary,
                         modifier = Modifier.size(96.dp)
                     )
                 }
@@ -485,7 +579,7 @@ fun NowPlayingScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = track.title,
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -494,7 +588,7 @@ fun NowPlayingScreen(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = track.artist,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -535,14 +629,74 @@ fun NowPlayingScreen(
             ) {
                 Icon(
                     imageVector = if (track.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                    contentDescription = "Favorite",
-                    tint = if (track.isLiked) ColorLiked else TextSecondary,
+                    contentDescription = strings.likedSongs,
+                    tint = if (track.isLiked) ColorLiked else colors.textSecondary,
                     modifier = Modifier.size(28.dp)
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        // Quick Action Row: Playback Speed, Add to Playlist, Track Info
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val isSpeedModified = abs(playerState.playbackSpeed - 1.0f) >= 0.01f
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (isSpeedModified) colors.primary.copy(alpha = 0.16f) else colors.surfaceElevated)
+                    .border(
+                        1.dp,
+                        if (isSpeedModified) colors.primary else colors.border,
+                        RoundedCornerShape(14.dp)
+                    )
+                    .clickable { showSpeedDialog = true }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Speed,
+                    contentDescription = strings.playbackSpeed,
+                    tint = if (isSpeedModified) colors.primary else colors.textSecondary,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = formatSpeed(playerState.playbackSpeed),
+                    color = if (isSpeedModified) colors.primary else colors.textPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = if (isSpeedModified) FontWeight.Bold else FontWeight.Medium
+                )
+            }
+
+            IconButton(
+                onClick = { onRequestAddToPlaylist(track) },
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                    contentDescription = strings.addToPlaylist,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            IconButton(
+                onClick = { onShowTrackInfo(track) },
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = strings.trackInfo,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
 
         // Progress Slider
         Slider(
@@ -557,9 +711,9 @@ fun NowPlayingScreen(
             },
             valueRange = 0f..durationMs.toFloat(),
             colors = SliderDefaults.colors(
-                thumbColor = SoundScopePrimary,
-                activeTrackColor = SoundScopePrimary,
-                inactiveTrackColor = SoundScopeBorder
+                thumbColor = colors.primary,
+                activeTrackColor = colors.primary,
+                inactiveTrackColor = colors.border
             ),
             modifier = Modifier.fillMaxWidth()
         )
@@ -573,12 +727,12 @@ fun NowPlayingScreen(
         ) {
             Text(
                 text = formatDuration(currentMs),
-                color = TextTertiary,
+                color = colors.textTertiary,
                 fontSize = 11.sp
             )
             Text(
                 text = formatDuration(durationMs),
-                color = TextTertiary,
+                color = colors.textTertiary,
                 fontSize = 11.sp
             )
         }
@@ -594,8 +748,8 @@ fun NowPlayingScreen(
             IconButton(onClick = { playerViewModel.toggleShuffle() }) {
                 Icon(
                     imageVector = Icons.Default.Shuffle,
-                    contentDescription = "Shuffle",
-                    tint = if (playerState.isShuffleEnabled) SoundScopePrimary else TextMuted,
+                    contentDescription = strings.shuffle,
+                    tint = if (playerState.isShuffleEnabled) colors.primary else colors.textTertiary,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -604,7 +758,7 @@ fun NowPlayingScreen(
                 Icon(
                     imageVector = Icons.Default.SkipPrevious,
                     contentDescription = "Previous",
-                    tint = TextPrimary,
+                    tint = colors.textPrimary,
                     modifier = Modifier.size(34.dp)
                 )
             }
@@ -613,7 +767,7 @@ fun NowPlayingScreen(
                 modifier = Modifier
                     .size(64.dp)
                     .clip(CircleShape)
-                    .background(SoundScopePrimary),
+                    .background(colors.primary),
                 contentAlignment = Alignment.Center
             ) {
                 IconButton(
@@ -623,7 +777,7 @@ fun NowPlayingScreen(
                     Icon(
                         imageVector = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                         contentDescription = "Play/Pause",
-                        tint = Color(0xFF101114),
+                        tint = onPrimaryColor,
                         modifier = Modifier.size(34.dp)
                     )
                 }
@@ -633,16 +787,16 @@ fun NowPlayingScreen(
                 Icon(
                     imageVector = Icons.Default.SkipNext,
                     contentDescription = "Next",
-                    tint = TextPrimary,
+                    tint = colors.textPrimary,
                     modifier = Modifier.size(34.dp)
                 )
             }
 
             IconButton(onClick = { playerViewModel.toggleRepeatMode() }) {
                 val (icon, tint) = when (playerState.repeatMode) {
-                    RepeatMode.ONE -> Pair(Icons.Default.RepeatOne, SoundScopePrimary)
-                    RepeatMode.ALL -> Pair(Icons.Default.Repeat, SoundScopePrimary)
-                    RepeatMode.OFF -> Pair(Icons.Default.Repeat, TextMuted)
+                    RepeatMode.ONE -> Pair(Icons.Default.RepeatOne, colors.primary)
+                    RepeatMode.ALL -> Pair(Icons.Default.Repeat, colors.primary)
+                    RepeatMode.OFF -> Pair(Icons.Default.Repeat, colors.textTertiary)
                 }
                 Icon(
                     imageVector = icon,
@@ -662,6 +816,8 @@ private fun LyricsPanel(
     track: TrackEntity,
     lyricsState: LyricsUiState,
     currentPositionMs: Long,
+    lyricsFontSize: LyricsFontSize,
+    onCycleFontSize: (Int) -> Unit,
     onSelectProvider: (LyricsProvider) -> Unit,
     onOpenCandidates: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -670,6 +826,9 @@ private fun LyricsPanel(
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = soundScopeColors()
+    val strings = appStrings()
+
     val activeResult = lyricsState.result?.takeIf { lyricsState.trackId == track.id }
     val displayLines = remember(activeResult, lyricsState.offsetMs) {
         if (activeResult == null) {
@@ -689,6 +848,10 @@ private fun LyricsPanel(
     }
     val listState = rememberLazyListState()
 
+    val activeFontSp = (lyricsFontSize.sp + 2).sp
+    val inactiveFontSp = (lyricsFontSize.sp - 2).sp
+    val plainFontSp = lyricsFontSize.sp.sp
+
     LaunchedEffect(activeLineIdx) {
         if (activeLineIdx >= 0 && !listState.isScrollInProgress) {
             val target = (activeLineIdx - 2).coerceAtLeast(0)
@@ -699,8 +862,8 @@ private fun LyricsPanel(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(SoundScopeSurface)
-            .border(1.dp, SoundScopeBorder, RoundedCornerShape(16.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.border, RoundedCornerShape(16.dp))
             .padding(12.dp)
     ) {
         // Provider switcher row
@@ -713,7 +876,7 @@ private fun LyricsPanel(
         ) {
             LyricsProvider.entries.forEach { provider ->
                 CompactChoiceChip(
-                    label = provider.label,
+                    label = if (provider == LyricsProvider.LOCAL) strings.localLyrics else provider.label,
                     selected = lyricsState.activeProvider == provider,
                     onClick = { onSelectProvider(provider) }
                 )
@@ -722,46 +885,61 @@ private fun LyricsPanel(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Sync badge & Candidate picker action row
+        // Sync badge, Font Size chips & Candidate picker action row
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             val syncText = when {
-                activeResult == null || !activeResult.hasLyrics -> "Online Lyrics"
+                lyricsState.activeProvider == LyricsProvider.LOCAL && (activeResult == null || !activeResult.hasLyrics) ->
+                    strings.localLyrics
+                activeResult == null || !activeResult.hasLyrics -> strings.onlineLyrics
                 activeResult.synced -> "${activeResult.provider.label} · Synced"
                 else -> "${activeResult.provider.label} · No sync"
             }
             Text(
                 text = syncText,
-                color = if (activeResult?.synced == true) SoundScopePrimary else TextSecondary,
+                color = if (activeResult?.synced == true) colors.primary else colors.textSecondary,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f, fill = false),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
 
             Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(SoundScopeSurfaceElevated)
-                    .border(1.dp, SoundScopeBorder, RoundedCornerShape(14.dp))
-                    .clickable(onClick = onOpenCandidates)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = "Search candidates",
-                    tint = TextPrimary,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = "Candidates",
-                    color = TextPrimary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
+                OffsetButton(label = "A-") { onCycleFontSize(-1) }
+                OffsetButton(label = "A+") { onCycleFontSize(1) }
+
+                if (lyricsState.activeProvider != LyricsProvider.LOCAL) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(colors.surfaceElevated)
+                            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenCandidates)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = strings.searchLyrics,
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = strings.searchLyrics,
+                            color = colors.textPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
             }
         }
 
@@ -780,7 +958,7 @@ private fun LyricsPanel(
             ) {
                 Text(
                     text = lyricsState.errorMessage,
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 11.sp,
                     modifier = Modifier.weight(1f),
                     maxLines = 2,
@@ -792,8 +970,8 @@ private fun LyricsPanel(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Dismiss error",
-                        tint = TextSecondary,
+                        contentDescription = strings.close,
+                        tint = colors.textSecondary,
                         modifier = Modifier.size(14.dp)
                     )
                 }
@@ -813,14 +991,14 @@ private fun LyricsPanel(
                 lyricsState.isLoading -> {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(
-                            color = SoundScopePrimary,
+                            color = colors.primary,
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(28.dp)
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Loading from ${lyricsState.activeProvider.label}...",
-                            color = TextSecondary,
+                            text = "${lyricsState.activeProvider.label}...",
+                            color = colors.textSecondary,
                             fontSize = 12.sp
                         )
                     }
@@ -830,21 +1008,14 @@ private fun LyricsPanel(
                         Icon(
                             imageVector = Icons.Default.Lyrics,
                             contentDescription = null,
-                            tint = TextMuted,
+                            tint = colors.textTertiary,
                             modifier = Modifier.size(36.dp)
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "No lyrics found on ${lyricsState.activeProvider.label}",
-                            color = TextSecondary,
+                            text = "${strings.noLyricsFound} (${lyricsState.activeProvider.label})",
+                            color = colors.textSecondary,
                             fontSize = 13.sp,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Switch provider or tap Candidates to search manually.",
-                            color = TextMuted,
-                            fontSize = 11.sp,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -860,18 +1031,23 @@ private fun LyricsPanel(
                             val isActive = index == activeLineIdx
                             val isPast = activeLineIdx >= 0 && index < activeLineIdx
                             val textColor = when {
-                                !activeResult.synced -> TextPrimary
-                                isActive -> SoundScopePrimary
-                                isPast -> TextTertiary
-                                else -> TextSecondary
+                                !activeResult.synced -> colors.textPrimary
+                                isActive -> colors.primary
+                                isPast -> colors.textTertiary
+                                else -> colors.textSecondary
                             }
                             val lineText = line.text.ifBlank { "♪" }
+                            val lineFontSize = when {
+                                !activeResult.synced -> plainFontSp
+                                isActive -> activeFontSp
+                                else -> inactiveFontSp
+                            }
                             Text(
                                 text = lineText,
                                 color = textColor,
-                                fontSize = if (isActive) 17.sp else 14.sp,
+                                fontSize = lineFontSize,
                                 fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                                lineHeight = if (isActive) 23.sp else 20.sp,
+                                lineHeight = (lineFontSize.value + 6f).sp,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
@@ -893,7 +1069,7 @@ private fun LyricsPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(SoundScopeSurfaceElevated)
+                    .background(colors.surfaceElevated)
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -902,7 +1078,7 @@ private fun LyricsPanel(
                 OffsetButton(label = "-0.1s") { onNudgeOffset(-100) }
                 Text(
                     text = LrcParser.formatOffsetLabel(lyricsState.offsetMs),
-                    color = if (lyricsState.offsetMs != 0) SoundScopePrimary else TextPrimary,
+                    color = if (lyricsState.offsetMs != 0) colors.primary else colors.textPrimary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
@@ -919,15 +1095,16 @@ private fun LyricsPanel(
 
 @Composable
 private fun OffsetButton(label: String, onClick: () -> Unit) {
+    val colors = soundScopeColors()
     Text(
         text = label,
-        color = TextPrimary,
+        color = colors.textPrimary,
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(SoundScopeSurface)
-            .border(1.dp, SoundScopeBorder, RoundedCornerShape(6.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.border, RoundedCornerShape(6.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp)
     )
@@ -941,6 +1118,10 @@ private fun LyricsCandidateDialog(
     onPickCandidate: (LyricsCandidate) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val colors = soundScopeColors()
+    val strings = appStrings()
+    val onPrimaryColor = if (colors.isLight) Color.White else Color(0xFF101114)
+
     val defaultQuery = remember(track.id) {
         val (a, t) = OnlineLyricsClient.normalizeSearchQuery(track.artist, track.title)
         listOf(a, t).filter { it.isNotBlank() }.joinToString(" ")
@@ -951,8 +1132,8 @@ private fun LyricsCandidateDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "${lyricsState.activeProvider.label} Candidates",
-                color = TextPrimary,
+                text = "${lyricsState.activeProvider.label} · ${strings.searchLyrics}",
+                color = colors.textPrimary,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -972,10 +1153,10 @@ private fun LyricsCandidateDialog(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { onSearch(queryText) }),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = SoundScopePrimary,
-                            unfocusedBorderColor = SoundScopeBorder,
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary
+                            focusedBorderColor = colors.primary,
+                            unfocusedBorderColor = colors.border,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary
                         ),
                         modifier = Modifier.weight(1f)
                     )
@@ -984,12 +1165,12 @@ private fun LyricsCandidateDialog(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(SoundScopePrimary)
+                            .background(colors.primary)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Search,
-                            contentDescription = "Search",
-                            tint = Color(0xFF101114)
+                            contentDescription = strings.searchLyrics,
+                            tint = onPrimaryColor
                         )
                     }
                 }
@@ -999,26 +1180,30 @@ private fun LyricsCandidateDialog(
                 when {
                     lyricsState.isSearching -> {
                         Box(
-                            modifier = Modifier.fillMaxWidth().height(120.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(120.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             CircularProgressIndicator(
-                                color = SoundScopePrimary,
+                                color = colors.primary,
                                 strokeWidth = 2.dp
                             )
                         }
                     }
                     lyricsState.candidates.isEmpty() -> {
                         Text(
-                            text = lyricsState.errorMessage ?: "No candidates found. Try editing the search query.",
-                            color = TextSecondary,
+                            text = lyricsState.errorMessage ?: strings.noLyricsFound,
+                            color = colors.textSecondary,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(vertical = 16.dp)
                         )
                     }
                     else -> {
                         LazyColumn(
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 260.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 72.dp, max = 260.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             items(lyricsState.candidates, key = { "${it.provider.id}:${it.candidateId}" }) { cand ->
@@ -1026,8 +1211,8 @@ private fun LyricsCandidateDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(SoundScopeSurfaceElevated)
-                                        .border(1.dp, SoundScopeBorder, RoundedCornerShape(10.dp))
+                                        .background(colors.surfaceElevated)
+                                        .border(1.dp, colors.border, RoundedCornerShape(10.dp))
                                         .clickable { onPickCandidate(cand) }
                                         .padding(10.dp)
                                 ) {
@@ -1038,7 +1223,7 @@ private fun LyricsCandidateDialog(
                                     ) {
                                         Text(
                                             text = cand.title.ifBlank { track.title },
-                                            color = TextPrimary,
+                                            color = colors.textPrimary,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
@@ -1048,7 +1233,7 @@ private fun LyricsCandidateDialog(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = LrcParser.formatDeltaSec(cand.durationDeltaSec),
-                                            color = SoundScopePrimary,
+                                            color = colors.primary,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -1059,7 +1244,7 @@ private fun LyricsCandidateDialog(
                                             if (!cand.album.isNullOrBlank()) append(" · ").append(cand.album)
                                             append(if (cand.synced) " · Synced" else " · No sync")
                                         },
-                                        color = TextSecondary,
+                                        color = colors.textSecondary,
                                         fontSize = 11.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -1068,7 +1253,7 @@ private fun LyricsCandidateDialog(
                                         Spacer(modifier = Modifier.height(3.dp))
                                         Text(
                                             text = cand.preview,
-                                            color = TextTertiary,
+                                            color = colors.textTertiary,
                                             fontSize = 10.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -1083,10 +1268,10 @@ private fun LyricsCandidateDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = SoundScopePrimary)
+                Text(strings.close, color = colors.primary)
             }
         },
-        containerColor = SoundScopeSurface,
+        containerColor = colors.surface,
         shape = RoundedCornerShape(16.dp)
     )
 }

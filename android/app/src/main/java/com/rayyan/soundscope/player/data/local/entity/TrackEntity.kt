@@ -45,6 +45,8 @@ data class TrackEntity(
     val isAiTagged: Boolean = false,
     val hasLyrics: Boolean = false,
     val lyricsOffsetMs: Int = 0,
+    val playCount: Int = 0,
+    val lastPlayedAt: Long? = null,
     val dateAdded: Long = System.currentTimeMillis()
 ) {
     fun stylesList(): List<String> {

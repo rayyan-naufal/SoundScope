@@ -1,6 +1,7 @@
 package com.rayyan.soundscope.player.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,12 +19,17 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -43,14 +49,8 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.rayyan.soundscope.player.data.local.entity.TrackEntity
-import com.rayyan.soundscope.player.ui.theme.SoundScopeBackground
-import com.rayyan.soundscope.player.ui.theme.SoundScopeBorder
-import com.rayyan.soundscope.player.ui.theme.SoundScopePrimary
-import com.rayyan.soundscope.player.ui.theme.SoundScopeSurface
-import com.rayyan.soundscope.player.ui.theme.SoundScopeSurfaceElevated
-import com.rayyan.soundscope.player.ui.theme.TextMuted
-import com.rayyan.soundscope.player.ui.theme.TextPrimary
-import com.rayyan.soundscope.player.ui.theme.TextSecondary
+import com.rayyan.soundscope.player.ui.i18n.appStrings
+import com.rayyan.soundscope.player.ui.theme.soundScopeColors
 import com.rayyan.soundscope.player.ui.viewmodel.PlayerViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -58,8 +58,12 @@ import com.rayyan.soundscope.player.ui.viewmodel.PlayerViewModel
 fun QueueBottomSheet(
     playerViewModel: PlayerViewModel,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
+    val colors = soundScopeColors()
+    val strings = appStrings()
+
     val playerState by playerViewModel.playerState.collectAsState()
     val queue = playerState.queue
     val currentTrack = playerState.currentTrack
@@ -68,7 +72,8 @@ fun QueueBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = SoundScopeSurfaceElevated,
+        containerColor = colors.surfaceElevated,
+        modifier = modifier,
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -76,7 +81,7 @@ fun QueueBottomSheet(
                     .width(36.dp)
                     .height(4.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(SoundScopeBorder)
+                    .background(colors.border)
             )
         }
     ) {
@@ -90,13 +95,13 @@ fun QueueBottomSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Playing Queue",
-                    color = TextPrimary,
+                    text = strings.queueTitle,
+                    color = colors.textPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -104,8 +109,8 @@ fun QueueBottomSheet(
                 if (queue.isNotEmpty()) {
                     TextButton(onClick = { playerViewModel.clearQueue() }) {
                         Text(
-                            text = "Clear Queue",
-                            color = SoundScopePrimary,
+                            text = strings.clearQueue,
+                            color = colors.primary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -113,20 +118,70 @@ fun QueueBottomSheet(
                 }
             }
 
+            // Autoplay Radio toggle row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                    .clickable {
+                        playerViewModel.setAutoplayRadio(!playerState.autoplayRadioEnabled)
+                    }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Radio,
+                        contentDescription = null,
+                        tint = if (playerState.autoplayRadioEnabled) colors.primary else colors.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = strings.autoplayRadio,
+                        color = colors.textPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Switch(
+                    checked = playerState.autoplayRadioEnabled,
+                    onCheckedChange = { playerViewModel.setAutoplayRadio(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = if (colors.isLight) Color.White else Color(0xFF101114),
+                        checkedTrackColor = colors.primary,
+                        uncheckedThumbColor = colors.textSecondary,
+                        uncheckedTrackColor = colors.surfaceHighlight
+                    )
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
             // Now Playing Section
             if (currentTrack != null) {
                 Text(
-                    text = "Now Playing",
-                    color = SoundScopePrimary,
+                    text = strings.nowPlaying,
+                    color = colors.primary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 6.dp)
+                    modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
                 )
 
                 QueueItemRow(
                     track = currentTrack,
                     isNowPlaying = true,
+                    canMoveUp = false,
+                    canMoveDown = false,
                     onClick = { },
+                    onMoveUp = null,
+                    onMoveDown = null,
                     onRemove = null
                 )
 
@@ -141,8 +196,8 @@ fun QueueBottomSheet(
             }
 
             Text(
-                text = "Up Next (${upNext.size})",
-                color = TextSecondary,
+                text = "${strings.upNext} (${upNext.size})",
+                color = colors.textSecondary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(bottom = 6.dp)
@@ -156,8 +211,8 @@ fun QueueBottomSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "No more tracks in queue.",
-                        color = TextMuted,
+                        text = strings.noTracksInPlaylist,
+                        color = colors.textTertiary,
                         fontSize = 13.sp
                     )
                 }
@@ -166,13 +221,31 @@ fun QueueBottomSheet(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    itemsIndexed(upNext, key = { _, track -> track.id }) { index, track ->
-                        val originalIndex = (currentIndex + 1) + index
+                    itemsIndexed(upNext) { index, track ->
+                        val originalIndex = if (currentIndex in queue.indices) {
+                            (currentIndex + 1) + index
+                        } else {
+                            index
+                        }
+                        val canMoveUp = index > 0
+                        val canMoveDown = index < upNext.lastIndex
                         QueueItemRow(
                             track = track,
                             isNowPlaying = false,
+                            canMoveUp = canMoveUp,
+                            canMoveDown = canMoveDown,
                             onClick = {
                                 playerViewModel.playQueue(queue, originalIndex)
+                            },
+                            onMoveUp = {
+                                if (canMoveUp) {
+                                    playerViewModel.reorderQueue(originalIndex, originalIndex - 1)
+                                }
+                            },
+                            onMoveDown = {
+                                if (canMoveDown) {
+                                    playerViewModel.reorderQueue(originalIndex, originalIndex + 1)
+                                }
                             },
                             onRemove = {
                                 playerViewModel.removeFromQueue(originalIndex)
@@ -189,14 +262,21 @@ fun QueueBottomSheet(
 fun QueueItemRow(
     track: TrackEntity,
     isNowPlaying: Boolean,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
     onClick: () -> Unit,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
     onRemove: (() -> Unit)?
 ) {
+    val colors = soundScopeColors()
+    val strings = appStrings()
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .background(if (isNowPlaying) SoundScopeSurface else Color.Transparent)
+            .background(if (isNowPlaying) colors.surface else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -206,7 +286,7 @@ fun QueueItemRow(
             modifier = Modifier
                 .size(40.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(SoundScopeSurface),
+                .background(colors.surface),
             contentAlignment = Alignment.Center
         ) {
             if (track.coverUriString != null) {
@@ -223,7 +303,7 @@ fun QueueItemRow(
                 Icon(
                     imageVector = Icons.Default.MusicNote,
                     contentDescription = null,
-                    tint = TextMuted,
+                    tint = colors.textTertiary,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -234,7 +314,7 @@ fun QueueItemRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
-                color = if (isNowPlaying) SoundScopePrimary else TextPrimary,
+                color = if (isNowPlaying) colors.primary else colors.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = if (isNowPlaying) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,
@@ -242,22 +322,49 @@ fun QueueItemRow(
             )
             Text(
                 text = track.artist,
-                color = TextSecondary,
+                color = colors.textSecondary,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
 
+        if (onMoveUp != null && onMoveDown != null) {
+            IconButton(
+                onClick = onMoveUp,
+                enabled = canMoveUp,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowUp,
+                    contentDescription = strings.moveUp,
+                    tint = if (canMoveUp) colors.textSecondary else colors.textTertiary.copy(alpha = 0.35f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            IconButton(
+                onClick = onMoveDown,
+                enabled = canMoveDown,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = strings.moveDown,
+                    tint = if (canMoveDown) colors.textSecondary else colors.textTertiary.copy(alpha = 0.35f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
         if (onRemove != null) {
             IconButton(
                 onClick = onRemove,
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(36.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = "Remove ${track.title} from queue",
-                    tint = TextMuted,
+                    contentDescription = "${strings.delete} ${track.title}",
+                    tint = colors.textTertiary,
                     modifier = Modifier.size(18.dp)
                 )
             }

@@ -2,6 +2,8 @@ package com.rayyan.soundscope.player
 
 import com.rayyan.soundscope.player.data.local.entity.TrackEntity
 import com.rayyan.soundscope.player.ui.viewmodel.LibraryViewModel
+import com.rayyan.soundscope.player.ui.viewmodel.SortOrder
+import com.rayyan.soundscope.player.ui.viewmodel.TrackSortBy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -185,5 +187,68 @@ class LibraryEngineTest {
         assertEquals("edm and EDM must merge into one parent mix", 1, mixes.count { it.name.equals("EDM Essentials", ignoreCase = true) })
         assertFalse("Plain parent Rock must be excluded from styleMap", mixes.any { it.id == "style_rock" })
         assertTrue("Era-split Rock mixes must survive raw-scanned Rock tracks", mixes.any { it.id.startsWith("parent_era_") && it.badge == "Rock" })
+    }
+
+    @Test
+    fun computePlayerFilterOptions_filtersByMoodCaseInsensitively() {
+        val library = listOf(
+            track(1, title = "Rain", mood = "Melancholic, Dreamy", tempo = "Slow (~76 BPM)"),
+            track(2, title = "Sunrise", mood = "Uplifting, Energetic", tempo = "Fast (~124 BPM)"),
+            track(3, title = "Nocturne", mood = "dreamy, Dark", tempo = "Mid-tempo (~96 BPM)")
+        )
+        val (optsAll, filteredAll) = LibraryViewModel.computePlayerFilterOptions(
+            all = library,
+            query = "",
+            decade = null,
+            parentGenre = null,
+            genre = null,
+            subGenre = null,
+            tempo = null,
+            likedOnly = false
+        )
+        assertEquals(3, filteredAll.size)
+        assertEquals(2, optsAll.moodCounts["Dreamy"])
+        assertTrue("Dreamy" in optsAll.availableMoods)
+        assertEquals(0, optsAll.activeFilterCount)
+
+        val (optsMood, filteredMood) = LibraryViewModel.computePlayerFilterOptions(
+            all = library,
+            query = "",
+            decade = null,
+            parentGenre = null,
+            genre = null,
+            subGenre = null,
+            tempo = null,
+            likedOnly = false,
+            mood = "dreamy"
+        )
+        assertEquals(setOf(1L, 3L), filteredMood.map { it.id }.toSet())
+        assertEquals(1, optsMood.activeFilterCount)
+        assertEquals(listOf("Slow", "Mid-tempo"), optsMood.availableTempos)
+    }
+
+    @Test
+    fun sortTracks_sortsByTitleYearPlayCountAndOrder() {
+        val library = listOf(
+            track(1, title = "Zebra", year = 2010).copy(playCount = 2),
+            track(2, title = "Alpha", year = 2024).copy(playCount = 15),
+            track(3, title = "Middle", year = 1998).copy(playCount = 7)
+        )
+        assertEquals(
+            listOf(2L, 3L, 1L),
+            LibraryViewModel.sortTracks(library, TrackSortBy.TITLE, SortOrder.ASC).map { it.id }
+        )
+        assertEquals(
+            listOf(1L, 3L, 2L),
+            LibraryViewModel.sortTracks(library, TrackSortBy.TITLE, SortOrder.DESC).map { it.id }
+        )
+        assertEquals(
+            listOf(3L, 1L, 2L),
+            LibraryViewModel.sortTracks(library, TrackSortBy.YEAR, SortOrder.ASC).map { it.id }
+        )
+        assertEquals(
+            listOf(2L, 3L, 1L),
+            LibraryViewModel.sortTracks(library, TrackSortBy.PLAY_COUNT, SortOrder.DESC).map { it.id }
+        )
     }
 }

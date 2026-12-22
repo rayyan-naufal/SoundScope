@@ -57,3 +57,21 @@ val TempoFastBorder = Color(0x4DF59E0B)             // rgba(245, 158, 11, 0.3)
 val TempoVeryFastColor = Color(0xFFF87171)          // --sp-tempo-vfast: #f87171 (coral red)
 val TempoVeryFastDim = Color(0x1EF87171)            // rgba(239, 68, 68, 0.12)
 val TempoVeryFastBorder = Color(0x4DF87171)         // rgba(239, 68, 68, 0.3)
+
+// OLED Black Palette
+val OledBackground = Color(0xFF000000)
+val OledSurface = Color(0xFF0A0A0D)
+val OledSurfaceElevated = Color(0xFF14151A)
+val OledSurfaceHighlight = Color(0xFF1C1E26)
+val OledBorder = Color(0xFF22252E)
+
+// Light Palette
+val LightBackground = Color(0xFFF6F6F3)
+val LightSurface = Color(0xFFFFFFFF)
+val LightSurfaceElevated = Color(0xFFECECE7)
+val LightSurfaceHighlight = Color(0xFFE2E2DC)
+val LightBorder = Color(0xFFD6D6CF)
+val LightPrimary = Color(0xFFC98016)
+val LightTextPrimary = Color(0xFF16181D)
+val LightTextSecondary = Color(0xFF555B66)
+val LightTextTertiary = Color(0xFF7B828E)

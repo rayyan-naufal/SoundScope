@@ -22,11 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.rayyan.soundscope.player.ui.theme.SoundScopeBorder
-import com.rayyan.soundscope.player.ui.theme.SoundScopePrimary
-import com.rayyan.soundscope.player.ui.theme.SoundScopeSurfaceElevated
-import com.rayyan.soundscope.player.ui.theme.TextPrimary
-import com.rayyan.soundscope.player.ui.theme.TextSecondary
+import com.rayyan.soundscope.player.ui.theme.soundScopeColors
 
 val RADIO_MODE_OPTIONS = listOf(
     "cohesive" to "Cohesive",
@@ -48,10 +44,11 @@ fun RadioTuningControls(
     onSelectEra: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = soundScopeColors()
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = "Match Mode",
-            color = TextSecondary,
+            color = colors.textSecondary,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold
         )
@@ -75,7 +72,7 @@ fun RadioTuningControls(
 
         Text(
             text = "Era Rule",
-            color = TextSecondary,
+            color = colors.textSecondary,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold
         )
@@ -104,13 +101,15 @@ fun CompactChoiceChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = soundScopeColors()
+    val selectedTextColor = if (colors.isLight) Color.White else Color(0xFF101114)
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) SoundScopePrimary else SoundScopeSurfaceElevated)
+            .background(if (selected) colors.primary else colors.surfaceElevated)
             .border(
                 1.dp,
-                if (selected) SoundScopePrimary else SoundScopeBorder,
+                if (selected) colors.primary else colors.border,
                 RoundedCornerShape(16.dp)
             )
             .clickable(onClick = onClick)
@@ -118,7 +117,7 @@ fun CompactChoiceChip(
     ) {
         Text(
             text = label,
-            color = if (selected) Color(0xFF101114) else TextPrimary,
+            color = if (selected) selectedTextColor else colors.textPrimary,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
         )

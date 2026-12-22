@@ -17,11 +17,13 @@ enum class LyricsProvider(val id: String, val label: String, val supportsSync: B
     LRCLIB("lrclib", "LRCLIB", true),
     NETEASE("netease", "NetEase", true),
     KUGOU("kugou", "KuGou", true),
-    LYRICS_OVH("lyrics_ovh", "Lyrics.ovh", false);
+    LYRICS_OVH("lyrics_ovh", "Lyrics.ovh", false),
+    LOCAL("local", "Local", true);
 
     companion object {
         fun fromId(raw: String?): LyricsProvider {
             return when (raw?.trim()?.lowercase()?.replace('-', '_')) {
+                "local" -> LOCAL
                 "netease", "netease_cloud", "163" -> NETEASE
                 "kugou" -> KUGOU
                 "lyrics_ovh", "lyricsovh", "ovh" -> LYRICS_OVH
@@ -85,8 +87,18 @@ class OnlineLyricsClient(
         val defaultQuery = listOf(cleanArtist, cleanTitle).filter { it.isNotBlank() }.joinToString(" ")
         val query = customQuery?.trim()?.takeIf { it.isNotEmpty() } ?: defaultQuery
 
+        if (provider == LyricsProvider.LOCAL) {
+            return@withContext LyricsSearchResult(
+                query = query,
+                provider = LyricsProvider.LOCAL,
+                candidates = emptyList(),
+                errorMessage = "Local lyrics do not support online search"
+            )
+        }
+
         try {
             val rawCandidates = when (provider) {
+                LyricsProvider.LOCAL -> emptyList()
                 LyricsProvider.LRCLIB -> searchLrclib(query, trackDurationSec)
                 LyricsProvider.NETEASE -> searchNetease(query, trackDurationSec)
                 LyricsProvider.KUGOU -> searchKugou(cleanArtist, cleanTitle, customQuery, trackDurationSec)
@@ -122,8 +134,16 @@ class OnlineLyricsClient(
         val (cleanArtist, cleanTitle) = normalizeSearchQuery(artist, title)
         val cid = candidateId?.trim()?.takeIf { it.isNotEmpty() }
 
+        if (provider == LyricsProvider.LOCAL) {
+            return@withContext OnlineLyricsResult(
+                provider = LyricsProvider.LOCAL,
+                errorMessage = "Local lyrics do not support online search"
+            )
+        }
+
         try {
             val (rawText, resolvedId) = when (provider) {
+                LyricsProvider.LOCAL -> "" to ""
                 LyricsProvider.LRCLIB -> fetchLrclib(cid, cleanArtist, cleanTitle, trackDurationSec)
                 LyricsProvider.NETEASE -> fetchNetease(cid, cleanArtist, cleanTitle, trackDurationSec)
                 LyricsProvider.KUGOU -> fetchKugou(cid, cleanArtist, cleanTitle, trackDurationSec)
@@ -454,7 +474,7 @@ class OnlineLyricsClient(
     }
 
     companion object {
-        const val SOUND_SCOPE_UA = "SoundScope v2.0.0 (https://github.com/rayyan-naufal/SoundScope)"
+        const val SOUND_SCOPE_UA = "SoundScope v1.2.0 (https://github.com/rayyan-naufal/SoundScope)"
         const val BROWSER_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         private const val CONNECT_TIMEOUT_MS = 6_000
@@ -532,6 +552,7 @@ class OnlineLyricsClient(
         }
 
         private fun providerPriority(provider: LyricsProvider): Int = when (provider) {
+            LyricsProvider.LOCAL -> -1
             LyricsProvider.LRCLIB -> 0
             LyricsProvider.NETEASE -> 1
             LyricsProvider.KUGOU -> 2

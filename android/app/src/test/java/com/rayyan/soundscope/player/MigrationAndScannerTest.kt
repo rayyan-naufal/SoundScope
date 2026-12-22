@@ -3,6 +3,7 @@ package com.rayyan.soundscope.player
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.rayyan.soundscope.player.data.local.SoundScopeDatabase
 import com.rayyan.soundscope.player.data.local.entity.TrackEntity
+import com.rayyan.soundscope.player.data.lyrics.LocalLyricsReader
 import com.rayyan.soundscope.player.data.repository.MusicRepository
 import com.rayyan.soundscope.player.data.scanner.LocalAudioScanner
 import org.junit.Assert.assertEquals
@@ -40,6 +41,29 @@ class MigrationAndScannerTest {
     }
 
     @Test
+    fun migration3To4_addsPlayCountAndLastPlayedAtColumnsWithoutDestructiveSql() {
+        val executedSql = mutableListOf<String>()
+        val dbProxy = Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java)
+        ) { _, method, args ->
+            if (method.name == "execSQL" && args != null && args.isNotEmpty()) {
+                executedSql.add(args[0] as String)
+            }
+            null
+        } as SupportSQLiteDatabase
+
+        assertEquals(3, SoundScopeDatabase.MIGRATION_3_4.startVersion)
+        assertEquals(4, SoundScopeDatabase.MIGRATION_3_4.endVersion)
+        SoundScopeDatabase.MIGRATION_3_4.migrate(dbProxy)
+
+        assertEquals(2, executedSql.size)
+        assertTrue(executedSql.contains("ALTER TABLE tracks ADD COLUMN playCount INTEGER NOT NULL DEFAULT 0"))
+        assertTrue(executedSql.contains("ALTER TABLE tracks ADD COLUMN lastPlayedAt INTEGER"))
+        assertTrue(executedSql.none { it.contains("DROP", ignoreCase = true) || it.contains("DELETE", ignoreCase = true) })
+    }
+
+    @Test
     fun mergeScannedWithExisting_preservesImportedAiAndLyricsMetadata() {
         val existing = TrackEntity(
             id = 42L,
@@ -61,10 +85,13 @@ class MigrationAndScannerTest {
             tags = "nocturnal, 808",
             tempo = "Slow (~78 BPM)",
             durationMs = 180_000L,
+            bitrate = 320,
             isLiked = true,
             isAiTagged = true,
             hasLyrics = true,
             lyricsOffsetMs = -300,
+            playCount = 7,
+            lastPlayedAt = 555_000L,
             dateAdded = 123456L
         )
         val scanned = TrackEntity(
@@ -87,10 +114,13 @@ class MigrationAndScannerTest {
             tags = null,
             tempo = null,
             durationMs = 181_000L,
+            bitrate = 0,
             isLiked = false,
             isAiTagged = false,
             hasLyrics = false,
             lyricsOffsetMs = 0,
+            playCount = 0,
+            lastPlayedAt = null,
             dateAdded = 999999L
         )
 
@@ -112,6 +142,9 @@ class MigrationAndScannerTest {
         assertTrue(merged.isAiTagged)
         assertTrue(merged.hasLyrics)
         assertEquals(-300, merged.lyricsOffsetMs)
+        assertEquals(320, merged.bitrate)
+        assertEquals(7, merged.playCount)
+        assertEquals(555_000L, merged.lastPlayedAt)
         assertEquals(123456L, merged.dateAdded)
     }
 
@@ -224,5 +257,53 @@ class MigrationAndScannerTest {
         writeSynchsafe(id3NoBpm, body2.size)
         id3NoBpm.write(body2)
         assertEquals("Fast", LocalAudioScanner.parseId3v2Stream(ByteArrayInputStream(id3NoBpm.toByteArray())).tempo)
+    }
+
+    @Test
+    fun extractUsltTextFromStream_readsUtf8AndUtf16AndReturnsNullWhenMissing() {
+        // UTF-8 USLT
+        val framesUtf8 = ByteArrayOutputStream()
+        writeFrameV23(framesUtf8, "USLT", byteArrayOf(3) + "eng\u0000[00:01.00]Hello world".toByteArray(Charsets.UTF_8))
+        val bodyUtf8 = framesUtf8.toByteArray()
+        val id3Utf8 = ByteArrayOutputStream()
+        id3Utf8.write("ID3".toByteArray(Charsets.US_ASCII))
+        id3Utf8.write(3)
+        id3Utf8.write(0)
+        id3Utf8.write(0)
+        writeSynchsafe(id3Utf8, bodyUtf8.size)
+        id3Utf8.write(bodyUtf8)
+        assertEquals("[00:01.00]Hello world", LocalLyricsReader.extractUsltTextFromStream(ByteArrayInputStream(id3Utf8.toByteArray())))
+
+        // UTF-16 with BOM
+        fun utf16LeWithBom(s: String): ByteArray =
+            byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + s.toByteArray(Charsets.UTF_16LE)
+        val framesUtf16 = ByteArrayOutputStream()
+        writeFrameV23(
+            framesUtf16,
+            "USLT",
+            byteArrayOf(1) + "eng".toByteArray(Charsets.US_ASCII) + byteArrayOf(0, 0) + utf16LeWithBom("Line one\nLine two")
+        )
+        val bodyUtf16 = framesUtf16.toByteArray()
+        val id3Utf16 = ByteArrayOutputStream()
+        id3Utf16.write("ID3".toByteArray(Charsets.US_ASCII))
+        id3Utf16.write(3)
+        id3Utf16.write(0)
+        id3Utf16.write(0)
+        writeSynchsafe(id3Utf16, bodyUtf16.size)
+        id3Utf16.write(bodyUtf16)
+        assertEquals("Line one\nLine two", LocalLyricsReader.extractUsltTextFromStream(ByteArrayInputStream(id3Utf16.toByteArray())))
+
+        // No USLT frame
+        val framesNone = ByteArrayOutputStream()
+        writeFrameV23(framesNone, "TCON", byteArrayOf(3) + "Rock".toByteArray(Charsets.UTF_8))
+        val bodyNone = framesNone.toByteArray()
+        val id3None = ByteArrayOutputStream()
+        id3None.write("ID3".toByteArray(Charsets.US_ASCII))
+        id3None.write(3)
+        id3None.write(0)
+        id3None.write(0)
+        writeSynchsafe(id3None, bodyNone.size)
+        id3None.write(bodyNone)
+        assertEquals(null, LocalLyricsReader.extractUsltTextFromStream(ByteArrayInputStream(id3None.toByteArray())))
     }
 }

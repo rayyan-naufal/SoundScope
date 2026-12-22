@@ -17,6 +17,9 @@ interface TrackDao {
     @Query("SELECT * FROM tracks ORDER BY dateAdded DESC LIMIT :limit")
     fun getRecentlyAddedFlow(limit: Int = 20): Flow<List<TrackEntity>>
 
+    @Query("SELECT * FROM tracks WHERE lastPlayedAt IS NOT NULL ORDER BY lastPlayedAt DESC LIMIT :limit")
+    fun getRecentlyPlayedFlow(limit: Int = 20): Flow<List<TrackEntity>>
+
     @Query("SELECT * FROM tracks")
     suspend fun getAllTracks(): List<TrackEntity>
 
@@ -126,6 +129,9 @@ interface TrackDao {
 
     @Query("UPDATE tracks SET hasLyrics = :hasLyrics WHERE id = :trackId")
     suspend fun updateHasLyrics(trackId: Long, hasLyrics: Boolean)
+
+    @Query("UPDATE tracks SET playCount = playCount + 1, lastPlayedAt = :playedAt WHERE id = :trackId")
+    suspend fun recordTrackPlay(trackId: Long, playedAt: Long)
 
     @Query("DELETE FROM tracks WHERE id = :trackId")
     suspend fun deleteById(trackId: Long)

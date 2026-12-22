@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.rayyan.soundscope.player.data.local.SoundScopeDatabase
 import com.rayyan.soundscope.player.data.local.entity.TrackEntity
+import com.rayyan.soundscope.player.data.preferences.AppPreferences
 import com.rayyan.soundscope.player.data.repository.MusicRepository
 import com.rayyan.soundscope.player.data.scanner.LocalAudioScanner
 import com.rayyan.soundscope.player.data.scanner.ScanProgress
@@ -12,6 +13,7 @@ import com.rayyan.soundscope.player.data.sync.MetadataSyncManager
 import com.rayyan.soundscope.player.data.taxonomy.GenreTaxonomy
 import com.rayyan.soundscope.player.player.PlayerManager
 import android.net.Uri
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,6 +27,37 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
+enum class TrackSortBy {
+    TITLE, ARTIST, ALBUM, DATE_ADDED, DURATION, YEAR, PLAY_COUNT
+}
+
+enum class SortOrder {
+    ASC, DESC
+}
+
+data class AlbumGroup(
+    val album: String,
+    val artist: String,
+    val albumId: Long,
+    val coverUri: String?,
+    val year: Int?,
+    val tracks: List<TrackEntity>
+)
+
+data class ArtistGroup(
+    val artist: String,
+    val coverUri: String?,
+    val albumCount: Int,
+    val tracks: List<TrackEntity>,
+    val totalPlays: Int
+)
+
+data class FolderGroup(
+    val folderPath: String,
+    val folderName: String,
+    val tracks: List<TrackEntity>
+)
+
 data class PlayerFilterOptions(
     val availableDecades: List<String> = emptyList(),
     val decadeCounts: Map<String, Int> = emptyMap(),
@@ -34,6 +67,8 @@ data class PlayerFilterOptions(
     val genreCounts: Map<String, Int> = emptyMap(),
     val availableSubGenres: List<String> = emptyList(),
     val subGenreCounts: Map<String, Int> = emptyMap(),
+    val availableMoods: List<String> = emptyList(),
+    val moodCounts: Map<String, Int> = emptyMap(),
     val availableTempos: List<String> = emptyList(),
     val tempoCounts: Map<String, Int> = emptyMap(),
     val totalBaseCount: Int = 0,
@@ -55,6 +90,7 @@ data class SmartMix(
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = SoundScopeDatabase.getDatabase(application)
+    private val appPrefs = AppPreferences.getInstance(application)
     private val repository = MusicRepository(
         database.trackDao(),
         database.playlistDao(),
@@ -65,14 +101,17 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     val allTracks: StateFlow<List<TrackEntity>> = repository.getAllTracksFlow()
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
-    // Filter states
+    // Filter & Sort states
     val searchQuery = MutableStateFlow("")
     val selectedDecade = MutableStateFlow<String?>(null)
     val selectedParentGenre = MutableStateFlow<String?>(null)
     val selectedGenre = MutableStateFlow<String?>(null)
     val selectedSubGenre = MutableStateFlow<String?>(null)
+    val selectedMood = MutableStateFlow<String?>(null)
     val selectedTempo = MutableStateFlow<String?>(null)
     val isLikedOnly = MutableStateFlow(false)
+    val sortBy = MutableStateFlow(TrackSortBy.TITLE)
+    val sortOrder = MutableStateFlow(SortOrder.ASC)
 
     // Scan progress state
     private val _scanProgress = MutableStateFlow<ScanProgress?>(null)
@@ -95,7 +134,81 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     val recentlyAddedTracks = repository.getRecentlyAddedFlow(15)
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
+    val recentlyPlayedTracks: StateFlow<List<TrackEntity>> = repository.getRecentlyPlayedFlow(20)
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
     val likedTracks = repository.getLikedTracksFlow()
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    // Grouped library views
+    val albums: StateFlow<List<AlbumGroup>> = allTracks
+        .map { trackList ->
+            trackList
+                .groupBy { it.album.ifBlank { "Unknown Album" }.lowercase() }
+                .values
+                .map { group ->
+                    val sortedTracks = group.sortedBy { it.title.lowercase() }
+                    val first = sortedTracks.first()
+                    AlbumGroup(
+                        album = first.album.ifBlank { "Unknown Album" },
+                        artist = first.artist.ifBlank { "Unknown Artist" },
+                        albumId = first.albumId,
+                        coverUri = sortedTracks.firstNotNullOfOrNull { it.coverUriString?.takeIf(String::isNotBlank) },
+                        year = sortedTracks.firstNotNullOfOrNull { it.releaseYear },
+                        tracks = sortedTracks
+                    )
+                }
+                .sortedBy { it.album.lowercase() }
+        }
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val artists: StateFlow<List<ArtistGroup>> = allTracks
+        .map { trackList ->
+            trackList
+                .groupBy { it.artist.ifBlank { "Unknown Artist" }.lowercase() }
+                .values
+                .map { group ->
+                    val sortedTracks = group.sortedBy { it.title.lowercase() }
+                    val first = sortedTracks.first()
+                    val distinctAlbums = sortedTracks.map { it.album.ifBlank { "Unknown Album" }.lowercase() }.distinct().size
+                    ArtistGroup(
+                        artist = first.artist.ifBlank { "Unknown Artist" },
+                        coverUri = sortedTracks.firstNotNullOfOrNull { it.coverUriString?.takeIf(String::isNotBlank) },
+                        albumCount = distinctAlbums,
+                        tracks = sortedTracks,
+                        totalPlays = sortedTracks.sumOf { it.playCount }
+                    )
+                }
+                .sortedBy { it.artist.lowercase() }
+        }
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val topArtists: StateFlow<List<ArtistGroup>> = artists
+        .map { artistList ->
+            artistList
+                .sortedWith(
+                    compareByDescending<ArtistGroup> { it.totalPlays }
+                        .thenByDescending { it.tracks.size }
+                        .thenBy { it.artist.lowercase() }
+                )
+                .take(10)
+        }
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val folders: StateFlow<List<FolderGroup>> = allTracks
+        .map { trackList ->
+            trackList
+                .groupBy { File(it.filePath).parent ?: "Unknown" }
+                .map { (path, group) ->
+                    val name = File(path).name.ifBlank { path }
+                    FolderGroup(
+                        folderPath = path,
+                        folderName = name,
+                        tracks = group.sortedBy { it.title.lowercase() }
+                    )
+                }
+                .sortedBy { it.folderName.lowercase() }
+        }
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     // Taxonomy values for HomeScreen
@@ -117,16 +230,20 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         _selectedSmartMix.value = mix
     }
 
-    // Radio tuning preferences (Phase 3 parity with Desktop Explore)
-    val radioMode = MutableStateFlow("cohesive") // "cohesive" | "balanced" | "cross-genre"
-    val radioEraMode = MutableStateFlow("auto")  // "auto" | "strict" | "all"
+    // Radio tuning preferences (persisted via AppPreferences)
+    val radioMode = MutableStateFlow(GenreTaxonomy.normalizeRadioMode(appPrefs.radioMode.value))
+    val radioEraMode = MutableStateFlow(GenreTaxonomy.normalizeEraMode(appPrefs.radioEraMode.value))
 
     fun setRadioMode(mode: String) {
-        radioMode.value = GenreTaxonomy.normalizeRadioMode(mode)
+        val normalized = GenreTaxonomy.normalizeRadioMode(mode)
+        radioMode.value = normalized
+        appPrefs.setRadioMode(normalized)
     }
 
     fun setRadioEraMode(era: String) {
-        radioEraMode.value = GenreTaxonomy.normalizeEraMode(era)
+        val normalized = GenreTaxonomy.normalizeEraMode(era)
+        radioEraMode.value = normalized
+        appPrefs.setRadioEraMode(normalized)
     }
 
     fun buildSongRadio(
@@ -143,17 +260,19 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         val parentGenre: String?,
         val genre: String?,
         val subGenre: String?,
+        val mood: String?,
         val tempo: String?
     )
 
     private val taxonomyCriteria = combine(
-        selectedDecade,
-        selectedParentGenre,
-        selectedGenre,
-        selectedSubGenre,
-        selectedTempo
-    ) { decade, parent, genre, subGenre, tempo ->
-        FilterCriteria(decade, parent, genre, subGenre, tempo)
+        combine(selectedDecade, selectedParentGenre, selectedGenre) { decade, parent, genre ->
+            Triple(decade, parent, genre)
+        },
+        combine(selectedSubGenre, selectedMood, selectedTempo) { subGenre, mood, tempo ->
+            Triple(subGenre, mood, tempo)
+        }
+    ) { (decade, parent, genre), (subGenre, mood, tempo) ->
+        FilterCriteria(decade, parent, genre, subGenre, mood, tempo)
     }
 
     // Combined Cascading Filter Computation (exact match with SoundScope web getPlayerFilterOptions)
@@ -171,7 +290,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             genre = criteria.genre,
             subGenre = criteria.subGenre,
             tempo = criteria.tempo,
-            likedOnly = likedOnly
+            likedOnly = likedOnly,
+            mood = criteria.mood
         )
     }.stateIn(
         viewModelScope,
@@ -184,10 +304,23 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         .map { it.first }
         .stateIn(viewModelScope, SharingStarted.Lazily, PlayerFilterOptions())
 
-    // Expose filtered track list
-    val tracks: StateFlow<List<TrackEntity>> = filterResult
-        .map { it.second }
-        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    // Expose filtered & sorted track list
+    val tracks: StateFlow<List<TrackEntity>> = combine(
+        filterResult,
+        sortBy,
+        sortOrder
+    ) { (_, filtered), sort, order ->
+        sortTracks(filtered, sort, order)
+    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    // Expose all tracks sorted for LibraryScreen's Tracks tab
+    val allTracksSorted: StateFlow<List<TrackEntity>> = combine(
+        allTracks,
+        sortBy,
+        sortOrder
+    ) { list, sort, order ->
+        sortTracks(list, sort, order)
+    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     // Total duration of current filtered tracks
     val filteredDurationMs: StateFlow<Long> = tracks.map { trackList ->
@@ -233,6 +366,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         selectedSubGenre.value = subGenre
     }
 
+    fun setMoodFilter(mood: String?) {
+        selectedMood.value = mood
+    }
+
     fun setTempoFilter(tempo: String?) {
         selectedTempo.value = tempo
     }
@@ -241,12 +378,25 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         isLikedOnly.value = likedOnly
     }
 
+    fun setSortBy(sort: TrackSortBy) {
+        sortBy.value = sort
+    }
+
+    fun setSortOrder(order: SortOrder) {
+        sortOrder.value = order
+    }
+
+    fun toggleSortOrder() {
+        sortOrder.value = if (sortOrder.value == SortOrder.ASC) SortOrder.DESC else SortOrder.ASC
+    }
+
     fun clearAllFilters() {
         searchQuery.value = ""
         selectedDecade.value = null
         selectedParentGenre.value = null
         selectedGenre.value = null
         selectedSubGenre.value = null
+        selectedMood.value = null
         selectedTempo.value = null
         isLikedOnly.value = false
     }
@@ -1123,6 +1273,24 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     track.tagsList().any { it.lowercase().contains(q) }
         }
 
+        fun sortTracks(
+            tracks: List<TrackEntity>,
+            sortBy: TrackSortBy,
+            sortOrder: SortOrder
+        ): List<TrackEntity> {
+            val comparator: Comparator<TrackEntity> = when (sortBy) {
+                TrackSortBy.TITLE -> compareBy { it.title.lowercase() }
+                TrackSortBy.ARTIST -> compareBy<TrackEntity> { it.artist.lowercase() }.thenBy { it.title.lowercase() }
+                TrackSortBy.ALBUM -> compareBy<TrackEntity> { it.album.lowercase() }.thenBy { it.title.lowercase() }
+                TrackSortBy.DATE_ADDED -> compareBy<TrackEntity> { it.dateAdded }.thenBy { it.title.lowercase() }
+                TrackSortBy.DURATION -> compareBy<TrackEntity> { it.durationMs }.thenBy { it.title.lowercase() }
+                TrackSortBy.YEAR -> compareBy<TrackEntity> { it.releaseYear ?: 0 }.thenBy { it.title.lowercase() }
+                TrackSortBy.PLAY_COUNT -> compareBy<TrackEntity> { it.playCount }.thenBy { it.title.lowercase() }
+            }
+            val effective = if (sortOrder == SortOrder.DESC) comparator.reversed() else comparator
+            return tracks.sortedWith(effective)
+        }
+
         fun computePlayerFilterOptions(
             all: List<TrackEntity>,
             query: String,
@@ -1131,7 +1299,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             genre: String?,
             subGenre: String?,
             tempo: String?,
-            likedOnly: Boolean
+            likedOnly: Boolean,
+            mood: String? = null
         ): Pair<PlayerFilterOptions, List<TrackEntity>> {
             // 1. Base tracks respect liked filter and search
             var baseTracks = if (likedOnly) all.filter { it.isLiked } else all
@@ -1202,12 +1371,35 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             val availableSubGenres = subGenreCounts.keys.sorted()
             val validSubGenre = if (subGenre != null && subGenreCounts.containsKey(subGenre)) subGenre else null
 
-            // 5. Tempos from tracks matching decade, parentGenre, genre, AND subGenre
-            val tracksForTempo = if (validSubGenre != null) {
+            // 5. Moods from tracks matching decade, parentGenre, genre, AND subGenre
+            val tracksForMood = if (validSubGenre != null) {
                 tracksForSubgenres.filter { t ->
                     t.subGenre == validSubGenre || t.stylesList().contains(validSubGenre)
                 }
             } else tracksForSubgenres
+
+            val moodLabels = mutableMapOf<String, String>()
+            val moodCounts = mutableMapOf<String, Int>()
+            for (t in tracksForMood) {
+                for (m in t.moodList()) {
+                    if (m.isNotBlank()) {
+                        val key = m.lowercase()
+                        val label = moodLabels.getOrPut(key) { m }
+                        moodCounts[label] = (moodCounts[label] ?: 0) + 1
+                    }
+                }
+            }
+            val availableMoods = moodCounts.keys.sorted()
+            val validMood = if (mood != null) {
+                moodCounts.keys.firstOrNull { it.equals(mood, ignoreCase = true) }
+            } else null
+
+            // 6. Tempos from tracks matching decade, parentGenre, genre, subGenre, AND mood
+            val tracksForTempo = if (validMood != null) {
+                tracksForMood.filter { t ->
+                    t.moodList().any { it.equals(validMood, ignoreCase = true) }
+                }
+            } else tracksForMood
 
             val tempoCounts = mutableMapOf(
                 "Slow" to 0,
@@ -1235,10 +1427,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             if (validParent != null) activeCount++
             if (validGenre != null) activeCount++
             if (validSubGenre != null) activeCount++
+            if (validMood != null) activeCount++
             if (validTempo != null) activeCount++
             if (likedOnly) activeCount++
 
-            // 6. Final filtered tracks
+            // 7. Final filtered tracks
             val finalTracks = if (validTempo != null) {
                 tracksForTempo.filter { GenreTaxonomy.matchTempo(it.tempo, validTempo) }
             } else {
@@ -1254,6 +1447,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 genreCounts = genreCounts,
                 availableSubGenres = availableSubGenres,
                 subGenreCounts = subGenreCounts,
+                availableMoods = availableMoods,
+                moodCounts = moodCounts,
                 availableTempos = availableTempos,
                 tempoCounts = tempoCounts,
                 totalBaseCount = baseTracks.size,
