@@ -17,11 +17,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -31,6 +34,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
@@ -38,15 +42,25 @@ import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -67,7 +81,9 @@ import com.rayyan.soundscope.player.data.lyrics.LyricsProvider
 import com.rayyan.soundscope.player.data.preferences.AppLanguage
 import com.rayyan.soundscope.player.data.preferences.AppPreferences
 import com.rayyan.soundscope.player.data.preferences.AppThemeMode
+import com.rayyan.soundscope.player.data.preferences.LibraryScanMode
 import com.rayyan.soundscope.player.data.preferences.LyricsFontSize
+import com.rayyan.soundscope.player.data.scanner.DeviceAudioFolder
 import com.rayyan.soundscope.player.ui.components.CompactChoiceChip
 import com.rayyan.soundscope.player.ui.components.RadioTuningControls
 import com.rayyan.soundscope.player.ui.i18n.appStrings
@@ -77,6 +93,7 @@ import com.rayyan.soundscope.player.ui.theme.soundScopeColors
 import com.rayyan.soundscope.player.ui.viewmodel.LibraryViewModel
 import com.rayyan.soundscope.player.ui.viewmodel.PlayerViewModel
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     libraryViewModel: LibraryViewModel,
@@ -95,6 +112,8 @@ fun SettingsScreen(
     val language by appPrefs.language.collectAsState()
     val lyricsFontSize by appPrefs.lyricsFontSize.collectAsState()
     val autoplayRadio by appPrefs.autoplayRadio.collectAsState()
+    val scanMode by appPrefs.scanMode.collectAsState()
+    val selectedFolders by appPrefs.selectedFolders.collectAsState()
 
     // Player & Library state
     val defaultLyricsProvider by playerViewModel.defaultLyricsProvider.collectAsState()
@@ -106,8 +125,12 @@ fun SettingsScreen(
     val totalTracks by libraryViewModel.totalTracksCount.collectAsState()
     val likedTracks by libraryViewModel.likedTracksCount.collectAsState()
     val totalDurationMs by libraryViewModel.totalDurationMs.collectAsState()
+    val deviceFolders by libraryViewModel.deviceFolders.collectAsState()
+    val isLoadingFolders by libraryViewModel.isLoadingFolders.collectAsState()
 
     var exportMessage by remember { mutableStateOf<String?>(null) }
+    var showFolderPickerSheet by remember { mutableStateOf(false) }
+    var showPruneDialog by remember { mutableStateOf(false) }
 
     // SAF Launchers
     val importMetadataLauncher = rememberLauncherForActivityResult(
@@ -314,6 +337,68 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 SettingsCard {
+                    // Library Scan Mode (Manual vs Auto on Launch)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Schedule,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.scanModeLabel,
+                                color = colors.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = strings.scanModeDesc,
+                            color = colors.textSecondary,
+                            fontSize = 12.sp
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CompactChoiceChip(
+                                label = strings.scanModeManual,
+                                selected = scanMode == LibraryScanMode.MANUAL,
+                                onClick = { appPrefs.setScanMode(LibraryScanMode.MANUAL) }
+                            )
+                            CompactChoiceChip(
+                                label = strings.scanModeAuto,
+                                selected = scanMode == LibraryScanMode.AUTO_ON_LAUNCH,
+                                onClick = { appPrefs.setScanMode(LibraryScanMode.AUTO_ON_LAUNCH) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+
+                    // Music Folders Picker Row
+                    val folderSummary = if (selectedFolders.isEmpty()) {
+                        strings.musicFoldersAll
+                    } else {
+                        "${selectedFolders.size} ${strings.musicFoldersSelected}"
+                    }
+                    SettingsActionRow(
+                        icon = Icons.Default.Folder,
+                        title = strings.musicFoldersTitle,
+                        subtitle = folderSummary,
+                        onClick = {
+                            libraryViewModel.loadDeviceFolders()
+                            showFolderPickerSheet = true
+                        }
+                    )
+
+                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+
                     // Rescan Device Music
                     val isScanning = scanProgress != null && scanProgress?.isCompleted == false
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -620,7 +705,7 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 SettingsCard {
-                    SettingsStatRow(label = strings.appVersionLabel, value = "v1.2.0")
+                    SettingsStatRow(label = strings.appVersionLabel, value = "v1.3.0")
                     HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
                     SettingsStatRow(label = strings.totalTracksLabel, value = totalTracks.toString())
                     HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
@@ -635,6 +720,285 @@ fun SettingsScreen(
 
             item {
                 Spacer(modifier = Modifier.height(24.dp))
+            }
+        }
+    }
+
+    // Music Folders Picker BottomSheet
+    if (showFolderPickerSheet) {
+        MusicFoldersBottomSheet(
+            deviceFolders = deviceFolders,
+            isLoading = isLoadingFolders,
+            initialSelected = selectedFolders,
+            onDismiss = { showFolderPickerSheet = false },
+            onSave = { newSelection ->
+                appPrefs.setSelectedFolders(newSelection)
+                showFolderPickerSheet = false
+                if (newSelection.isNotEmpty()) {
+                    showPruneDialog = true
+                }
+            }
+        )
+    }
+
+    // Optional Prune / Rescan confirmation after saving non-empty folder filter
+    if (showPruneDialog) {
+        val onPrimaryColor = if (colors.isLight) Color.White else Color(0xFF101114)
+        AlertDialog(
+            onDismissRequest = { showPruneDialog = false },
+            containerColor = colors.surface,
+            shape = RoundedCornerShape(16.dp),
+            title = {
+                Text(
+                    text = strings.pruneUnselectedFoldersTitle,
+                    color = colors.textPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = strings.pruneUnselectedFoldersDesc,
+                    color = colors.textSecondary,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = {
+                            showPruneDialog = false
+                            libraryViewModel.pruneTracksOutsideSelectedFolders { removed ->
+                                Toast.makeText(
+                                    context,
+                                    "$removed ${strings.prunedTracksToast}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    ) {
+                        Text(strings.pruneAction, color = colors.primary, fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = {
+                            showPruneDialog = false
+                            libraryViewModel.pruneTracksOutsideSelectedFolders {
+                                libraryViewModel.startAudioScan()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.primary,
+                            contentColor = onPrimaryColor
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(strings.rescanNow, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPruneDialog = false }) {
+                    Text(strings.cancel, color = colors.textSecondary)
+                }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MusicFoldersBottomSheet(
+    deviceFolders: List<DeviceAudioFolder>,
+    isLoading: Boolean,
+    initialSelected: Set<String>,
+    onDismiss: () -> Unit,
+    onSave: (Set<String>) -> Unit
+) {
+    val colors = soundScopeColors()
+    val strings = appStrings()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val onPrimaryColor = if (colors.isLight) Color.White else Color(0xFF101114)
+
+    var draftSelection by remember(initialSelected) { mutableStateOf(initialSelected) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.surface,
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 10.dp)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(colors.border)
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(bottom = 20.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = strings.musicFoldersTitle,
+                    color = colors.textPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = strings.all,
+                    color = colors.primary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { draftSelection = emptySet() }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = strings.musicFoldersHint,
+                color = colors.textSecondary,
+                fontSize = 12.sp
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            when {
+                isLoading -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(160.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            color = colors.primary,
+                            strokeWidth = 2.dp
+                        )
+                    }
+                }
+                deviceFolders.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(120.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = strings.musicFoldersEmpty,
+                            color = colors.textSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(deviceFolders, key = { it.folderPath }) { folder ->
+                            val isChecked = draftSelection.contains(folder.folderPath)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isChecked) colors.primary.copy(alpha = 0.12f) else colors.surfaceElevated)
+                                    .border(
+                                        1.dp,
+                                        if (isChecked) colors.primary.copy(alpha = 0.5f) else colors.border,
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable {
+                                        draftSelection = if (isChecked) {
+                                            draftSelection - folder.folderPath
+                                        } else {
+                                            draftSelection + folder.folderPath
+                                        }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = isChecked,
+                                    onCheckedChange = { checked ->
+                                        draftSelection = if (checked) {
+                                            draftSelection + folder.folderPath
+                                        } else {
+                                            draftSelection - folder.folderPath
+                                        }
+                                    },
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = colors.primary,
+                                        uncheckedColor = colors.textTertiary,
+                                        checkmarkColor = onPrimaryColor
+                                    )
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = folder.folderName,
+                                        color = colors.textPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = folder.folderPath,
+                                        color = colors.textTertiary,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "${folder.trackCount}",
+                                    color = if (isChecked) colors.primary else colors.textSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(end = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text(strings.cancel, color = colors.textSecondary)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = { onSave(draftSelection) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.primary,
+                        contentColor = onPrimaryColor
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text(strings.save, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }

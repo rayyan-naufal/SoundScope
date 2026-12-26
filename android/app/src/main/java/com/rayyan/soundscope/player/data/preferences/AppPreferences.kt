@@ -38,6 +38,16 @@ enum class LyricsFontSize(val id: String, val sp: Int) {
     }
 }
 
+enum class LibraryScanMode(val id: String) {
+    MANUAL("manual"),
+    AUTO_ON_LAUNCH("auto");
+
+    companion object {
+        fun fromId(id: String?): LibraryScanMode =
+            entries.find { it.id == id } ?: MANUAL
+    }
+}
+
 class AppPreferences private constructor(context: Context) {
 
     private val prefs: SharedPreferences =
@@ -78,6 +88,16 @@ class AppPreferences private constructor(context: Context) {
     )
     val autoplayRadio: StateFlow<Boolean> = _autoplayRadio.asStateFlow()
 
+    private val _scanMode = MutableStateFlow(
+        LibraryScanMode.fromId(prefs.getString(KEY_SCAN_MODE, LibraryScanMode.MANUAL.id))
+    )
+    val scanMode: StateFlow<LibraryScanMode> = _scanMode.asStateFlow()
+
+    private val _selectedFolders = MutableStateFlow(
+        prefs.getStringSet(KEY_SELECTED_FOLDERS, null)?.toSet() ?: emptySet()
+    )
+    val selectedFolders: StateFlow<Set<String>> = _selectedFolders.asStateFlow()
+
     fun setThemeMode(mode: AppThemeMode) {
         prefs.edit().putString(KEY_THEME_MODE, mode.id).apply()
         _themeMode.value = mode
@@ -113,6 +133,17 @@ class AppPreferences private constructor(context: Context) {
         _autoplayRadio.value = enabled
     }
 
+    fun setScanMode(mode: LibraryScanMode) {
+        prefs.edit().putString(KEY_SCAN_MODE, mode.id).apply()
+        _scanMode.value = mode
+    }
+
+    fun setSelectedFolders(folders: Set<String>) {
+        val copy = folders.toSet()
+        prefs.edit().putStringSet(KEY_SELECTED_FOLDERS, HashSet(copy)).apply()
+        _selectedFolders.value = copy
+    }
+
     companion object {
         private const val PREFS_NAME = "soundscope_app_prefs"
 
@@ -123,6 +154,8 @@ class AppPreferences private constructor(context: Context) {
         private const val KEY_RADIO_MODE = "radio_mode"
         private const val KEY_RADIO_ERA_MODE = "radio_era_mode"
         private const val KEY_AUTOPLAY_RADIO = "autoplay_radio"
+        private const val KEY_SCAN_MODE = "library_scan_mode"
+        private const val KEY_SELECTED_FOLDERS = "selected_music_folders"
 
         private const val DEFAULT_RADIO_MODE = "cohesive"
         private const val DEFAULT_RADIO_ERA_MODE = "auto"

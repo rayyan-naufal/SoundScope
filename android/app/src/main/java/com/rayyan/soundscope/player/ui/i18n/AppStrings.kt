@@ -36,6 +36,7 @@ data class AppStrings(
     val back: String,
     val off: String,
     val none: String,
+    val pressBackAgainToExit: String,
 
     // Home
     val homeSubtitle: String,
@@ -102,6 +103,7 @@ data class AppStrings(
     val filterSubGenre: String,
     val filterMood: String,
     val filterTempo: String,
+    val filtersLabel: String,
     val noMatchingTracks: String,
 
     // Player / Now Playing / Queue
@@ -127,6 +129,8 @@ data class AppStrings(
     val syncOffset: String,
     val localLyrics: String,
     val onlineLyrics: String,
+    val lyricsSettingsTitle: String,
+    val lyricsSourceLabel: String,
 
     // Track Inspector
     val inspectorTitle: String,
@@ -161,6 +165,20 @@ data class AppStrings(
     val dynamicColorDesc: String,
     val languageLabel: String,
     val sectionLibrarySync: String,
+    val scanModeLabel: String,
+    val scanModeManual: String,
+    val scanModeAuto: String,
+    val scanModeDesc: String,
+    val musicFoldersTitle: String,
+    val musicFoldersAll: String,
+    val musicFoldersSelected: String,
+    val musicFoldersEmpty: String,
+    val musicFoldersHint: String,
+    val pruneUnselectedFoldersTitle: String,
+    val pruneUnselectedFoldersDesc: String,
+    val pruneAction: String,
+    val rescanNow: String,
+    val prunedTracksToast: String,
     val rescanLibraryTitle: String,
     val rescanLibraryDesc: String,
     val importMetadataTitle: String,
@@ -222,6 +240,7 @@ val EnStrings = AppStrings(
     back = "Back",
     off = "Off",
     none = "None",
+    pressBackAgainToExit = "Press back again to exit",
 
     // Home
     homeSubtitle = "Your local music, intelligently curated",
@@ -288,6 +307,7 @@ val EnStrings = AppStrings(
     filterSubGenre = "Sub-Genre",
     filterMood = "Mood",
     filterTempo = "Tempo",
+    filtersLabel = "Filters",
     noMatchingTracks = "No matching tracks found",
 
     // Player / Now Playing / Queue
@@ -297,7 +317,7 @@ val EnStrings = AppStrings(
     playNext = "Play Next",
     addToQueue = "Add to Queue",
     startSongRadio = "Start Song Radio",
-    trackInfo = "Track Info",
+    trackInfo = "Inspector",
     playbackSpeed = "Playback Speed",
     sleepTimer = "Sleep Timer",
     sleepTimerOff = "Off",
@@ -313,6 +333,8 @@ val EnStrings = AppStrings(
     syncOffset = "Sync Offset",
     localLyrics = "Local",
     onlineLyrics = "Online",
+    lyricsSettingsTitle = "Lyrics Settings",
+    lyricsSourceLabel = "Lyrics Source",
 
     // Track Inspector
     inspectorTitle = "Track Details",
@@ -347,6 +369,20 @@ val EnStrings = AppStrings(
     dynamicColorDesc = "Adapt accents from system wallpaper (Android 12+)",
     languageLabel = "Language",
     sectionLibrarySync = "Library & Sync",
+    scanModeLabel = "Library Scan Mode",
+    scanModeManual = "Manual",
+    scanModeAuto = "Auto on Launch",
+    scanModeDesc = "Manual skips automatic scanning at startup; refresh anytime from here.",
+    musicFoldersTitle = "Music Folders",
+    musicFoldersAll = "All folders",
+    musicFoldersSelected = "folders selected",
+    musicFoldersEmpty = "No audio folders found on device",
+    musicFoldersHint = "Select folders to include when scanning. Leave all unchecked to scan everything.",
+    pruneUnselectedFoldersTitle = "Clean up unselected folders?",
+    pruneUnselectedFoldersDesc = "Remove already-indexed tracks outside your selected folders, or rescan now.",
+    pruneAction = "Clean Up",
+    rescanNow = "Rescan Now",
+    prunedTracksToast = "tracks removed",
     rescanLibraryTitle = "Rescan Library",
     rescanLibraryDesc = "Refresh local audio files from device storage",
     importMetadataTitle = "Import Metadata",
@@ -408,6 +444,7 @@ val IdStrings = AppStrings(
     back = "Kembali",
     off = "Mati",
     none = "Tidak ada",
+    pressBackAgainToExit = "Tekan kembali lagi untuk keluar",
 
     // Home
     homeSubtitle = "Musik lokal Anda, dikurasi secara cerdas",
@@ -474,6 +511,7 @@ val IdStrings = AppStrings(
     filterSubGenre = "Sub-Genre",
     filterMood = "Suasana",
     filterTempo = "Tempo",
+    filtersLabel = "Filter",
     noMatchingTracks = "Tidak ada lagu yang cocok",
 
     // Player / Now Playing / Queue
@@ -483,7 +521,7 @@ val IdStrings = AppStrings(
     playNext = "Putar Berikutnya",
     addToQueue = "Tambah ke Antrean",
     startSongRadio = "Mulai Radio Lagu",
-    trackInfo = "Info Lagu",
+    trackInfo = "Inspector",
     playbackSpeed = "Kecepatan Putar",
     sleepTimer = "Timer Tidur",
     sleepTimerOff = "Mati",
@@ -499,6 +537,8 @@ val IdStrings = AppStrings(
     syncOffset = "Geser Sinkronisasi",
     localLyrics = "Lokal",
     onlineLyrics = "Online",
+    lyricsSettingsTitle = "Setelan Lirik",
+    lyricsSourceLabel = "Sumber Lirik",
 
     // Track Inspector
     inspectorTitle = "Detail Lagu",
@@ -533,6 +573,20 @@ val IdStrings = AppStrings(
     dynamicColorDesc = "Sesuaikan aksen dari wallpaper sistem (Android 12+)",
     languageLabel = "Bahasa",
     sectionLibrarySync = "Pustaka & Sinkronisasi",
+    scanModeLabel = "Mode Pemindaian Pustaka",
+    scanModeManual = "Manual",
+    scanModeAuto = "Otomatis saat Dibuka",
+    scanModeDesc = "Manual melewati pemindaian otomatis saat aplikasi dibuka; pindai kapan saja dari sini.",
+    musicFoldersTitle = "Folder Musik",
+    musicFoldersAll = "Semua folder",
+    musicFoldersSelected = "folder dipilih",
+    musicFoldersEmpty = "Tidak ada folder audio ditemukan di perangkat",
+    musicFoldersHint = "Pilih folder yang ingin dipindai. Kosongkan pilihan untuk memindai semua folder.",
+    pruneUnselectedFoldersTitle = "Bersihkan folder yang tidak dipilih?",
+    pruneUnselectedFoldersDesc = "Hapus lagu yang sudah terindeks di luar folder pilihan Anda, atau pindai ulang sekarang.",
+    pruneAction = "Bersihkan",
+    rescanNow = "Pindai Sekarang",
+    prunedTracksToast = "lagu dihapus",
     rescanLibraryTitle = "Pindai Ulang Pustaka",
     rescanLibraryDesc = "Perbarui daftar file audio dari penyimpanan perangkat",
     importMetadataTitle = "Impor Metadata",

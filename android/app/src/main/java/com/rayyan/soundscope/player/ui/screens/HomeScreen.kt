@@ -28,10 +28,8 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -59,7 +57,6 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.rayyan.soundscope.player.data.local.entity.TrackEntity
-import com.rayyan.soundscope.player.ui.components.RadioTuningControls
 import com.rayyan.soundscope.player.ui.i18n.appStrings
 import com.rayyan.soundscope.player.ui.theme.ColorLiked
 import com.rayyan.soundscope.player.ui.theme.soundScopeColors
@@ -94,8 +91,6 @@ fun HomeScreen(
     val smartMixes by libraryViewModel.smartMixes.collectAsState()
     val parentGenres by libraryViewModel.distinctParentGenres.collectAsState()
     val decades by libraryViewModel.distinctDecades.collectAsState()
-    val radioMode by libraryViewModel.radioMode.collectAsState()
-    val radioEraMode by libraryViewModel.radioEraMode.collectAsState()
 
     val styleMixes = smartMixes.filter { it.category == "style" }
     val moodMixes = smartMixes.filter { it.category == "mood" }
@@ -106,6 +101,23 @@ fun HomeScreen(
             .background(colors.background),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
+        // Whisper-thin scan progress indicator at top edge when scanning
+        if (scanProgress != null && !scanProgress!!.isCompleted) {
+            item {
+                val frac = if (scanProgress!!.totalCount > 0) {
+                    scanProgress!!.scannedCount.toFloat() / scanProgress!!.totalCount.toFloat()
+                } else 0f
+                LinearProgressIndicator(
+                    progress = { frac.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp),
+                    color = colors.primary,
+                    trackColor = Color.Transparent
+                )
+            }
+        }
+
         // App Header
         item {
             Row(
@@ -134,105 +146,20 @@ fun HomeScreen(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Rescan button
-                    IconButton(
-                        onClick = { libraryViewModel.startAudioScan() },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(colors.surfaceElevated)
-                    ) {
-                        if (scanProgress != null && !scanProgress!!.isCompleted) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = colors.primary,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = strings.rescanMusic,
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-
-                    // Settings button
-                    IconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(colors.surfaceElevated)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = strings.navSettings,
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Scanning Progress Banner (if scanning)
-        if (scanProgress != null && !scanProgress!!.isCompleted) {
-            item {
-                Box(
+                // Settings button
+                IconButton(
+                    onClick = onOpenSettings,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(20.dp))
                         .background(colors.surfaceElevated)
-                        .border(1.dp, colors.border, RoundedCornerShape(10.dp))
-                        .padding(14.dp)
                 ) {
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = strings.rescanLibraryDesc,
-                                color = colors.textPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "${scanProgress!!.scannedCount} / ${scanProgress!!.totalCount}",
-                                color = colors.primary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        val frac = if (scanProgress!!.totalCount > 0) {
-                            scanProgress!!.scannedCount.toFloat() / scanProgress!!.totalCount.toFloat()
-                        } else 0f
-                        LinearProgressIndicator(
-                            progress = { frac.coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().height(4.dp),
-                            color = colors.primary,
-                            trackColor = colors.border
-                        )
-                        if (scanProgress!!.currentFileName.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = scanProgress!!.currentFileName,
-                                color = colors.textTertiary,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = strings.navSettings,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
@@ -279,7 +206,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Liked Songs Card
                 val likedGradientStart = if (colors.isLight) Color(0xFFFDE8EC) else Color(0xFF3E1521)
@@ -294,16 +221,16 @@ fun HomeScreen(
                         )
                         .border(1.dp, colors.border, RoundedCornerShape(12.dp))
                         .clickable(onClick = onNavigateToLiked)
-                        .padding(16.dp)
+                        .padding(12.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(20.dp))
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(17.dp))
                                 .background(ColorLiked.copy(alpha = 0.2f)),
                             contentAlignment = Alignment.Center
                         ) {
@@ -311,23 +238,25 @@ fun HomeScreen(
                                 imageVector = Icons.Default.Favorite,
                                 contentDescription = null,
                                 tint = ColorLiked,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
 
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = strings.likedSongs,
                                 color = colors.textPrimary,
-                                fontSize = 14.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "$likedCount ${strings.tracks.lowercase()}",
+                                text = "$likedCount ${if (likedCount == 1) strings.trackSingular else strings.tracks.lowercase()}",
                                 color = colors.textSecondary,
-                                fontSize = 11.sp
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -346,16 +275,16 @@ fun HomeScreen(
                                 playerViewModel.playQueue(pool.shuffled(), 0)
                             }
                         }
-                        .padding(16.dp)
+                        .padding(12.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(20.dp))
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(17.dp))
                                 .background(colors.primary.copy(alpha = 0.2f)),
                             contentAlignment = Alignment.Center
                         ) {
@@ -363,15 +292,15 @@ fun HomeScreen(
                                 imageVector = Icons.Default.Shuffle,
                                 contentDescription = null,
                                 tint = colors.primary,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
 
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = strings.shuffleAll,
                                 color = colors.textPrimary,
-                                fontSize = 14.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -379,7 +308,9 @@ fun HomeScreen(
                             Text(
                                 text = strings.playAll,
                                 color = colors.textSecondary,
-                                fontSize = 11.sp
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -431,36 +362,6 @@ fun HomeScreen(
                             }
                         )
                     }
-                }
-            }
-        }
-
-        // Section: Song Radio Tuning (Mode & Era Rule)
-        item {
-            Spacer(modifier = Modifier.height(16.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(1.dp, colors.border, RoundedCornerShape(12.dp))
-                    .padding(14.dp)
-            ) {
-                Column {
-                    Text(
-                        text = strings.songRadioSettings,
-                        color = colors.textPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    RadioTuningControls(
-                        radioMode = radioMode,
-                        radioEraMode = radioEraMode,
-                        onSelectMode = { libraryViewModel.setRadioMode(it) },
-                        onSelectEra = { libraryViewModel.setRadioEraMode(it) }
-                    )
                 }
             }
         }
@@ -658,24 +559,63 @@ fun RecentTrackCard(
                 )
             }
 
+            // Quick Play overlay button on bottom right
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp)
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(colors.primary),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = strings.playAll,
+                    tint = if (colors.isLight) Color.White else Color(0xFF101114),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    color = colors.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Text(
+                    text = track.artist,
+                    color = colors.textSecondary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
             if (onAddToPlaylist != null || onTrackInfo != null) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(4.dp)
-                ) {
+                Box {
                     Box(
                         modifier = Modifier
-                            .size(26.dp)
+                            .size(24.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.5f))
                             .clickable { showMenu = true },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = colors.textSecondary,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -733,44 +673,7 @@ fun RecentTrackCard(
                     }
                 }
             }
-
-            // Quick Play overlay button on bottom right
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(8.dp)
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(colors.primary),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = strings.playAll,
-                    tint = if (colors.isLight) Color.White else Color(0xFF101114),
-                    modifier = Modifier.size(18.dp)
-                )
-            }
         }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = track.title,
-            color = colors.textPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        Text(
-            text = track.artist,
-            color = colors.textSecondary,
-            fontSize = 11.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 

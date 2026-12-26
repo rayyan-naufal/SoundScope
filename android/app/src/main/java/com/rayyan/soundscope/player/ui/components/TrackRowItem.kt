@@ -2,7 +2,6 @@ package com.rayyan.soundscope.player.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,7 +20,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -138,44 +136,23 @@ fun TrackRowItem(
                 overflow = TextOverflow.Ellipsis
             )
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = track.artist,
-                    color = colors.textSecondary,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-
-                // Parent Genre / Primary Style badge
-                val styles = track.stylesList()
-                val primaryStyle = styles.firstOrNull() ?: track.genre ?: track.parentGenre
-                if (!primaryStyle.isNullOrBlank()) {
-                    val extraCount = (styles.size - 1).coerceAtLeast(0)
-                    val styleText = if (extraCount > 0) "$primaryStyle +$extraCount" else primaryStyle
-                    GenreBadge(text = styleText)
-                }
-
-                // Primary Mood badge
-                val primaryMood = track.moodList().firstOrNull()
-                if (!primaryMood.isNullOrBlank()) {
-                    MoodBadge(mood = primaryMood)
-                }
-
-                // Tempo badge with emoji and pace color
-                if (!track.tempo.isNullOrBlank()) {
-                    TempoBadge(tempo = track.tempo)
-                }
-
-                // Decade badge
-                if (!track.decade.isNullOrBlank()) {
-                    GenreBadge(text = track.decade)
+            val subtitle = remember(track.artist, track.album) {
+                val album = track.album.trim()
+                if (album.isNotBlank() && !album.equals("Unknown Album", ignoreCase = true)) {
+                    "${track.artist} · $album"
+                } else {
+                    track.artist
                 }
             }
+
+            Text(
+                text = subtitle,
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         Spacer(modifier = Modifier.width(8.dp))

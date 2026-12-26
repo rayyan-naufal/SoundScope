@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, audioPerm) == PackageManager.PERMISSION_GRANTED
         hasStoragePermission = granted
         if (granted) {
-            libraryViewModel.startAudioScan()
+            libraryViewModel.maybeAutoScanOnLaunch()
         }
     }
 
@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
         }
 
         if (audioGranted) {
-            libraryViewModel.startAudioScan()
+            libraryViewModel.maybeAutoScanOnLaunch()
         }
 
         if (!allGranted) {

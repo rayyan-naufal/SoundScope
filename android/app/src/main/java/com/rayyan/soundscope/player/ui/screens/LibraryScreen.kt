@@ -195,18 +195,6 @@ fun LibraryScreen(
                 }
 
                 IconButton(
-                    onClick = { libraryViewModel.startAudioScan() },
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = strings.rescanMusic,
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                IconButton(
                     onClick = onOpenSettings,
                     modifier = Modifier.size(38.dp)
                 ) {
@@ -448,13 +436,14 @@ fun LibraryScreen(
                             }
 
                             // Asc / Desc Toggle
-                            IconButton(
-                                onClick = { libraryViewModel.toggleSortOrder() },
+                            Box(
                                 modifier = Modifier
                                     .size(32.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(colors.surfaceElevated)
                                     .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                                    .clickable { libraryViewModel.toggleSortOrder() },
+                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = if (sortOrder == SortOrder.ASC) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,

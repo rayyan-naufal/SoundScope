@@ -102,6 +102,12 @@ interface TrackDao {
     @Query("SELECT COUNT(*) FROM tracks")
     fun getTotalCountFlow(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM tracks")
+    suspend fun getTotalCount(): Int
+
+    @Query("SELECT filePath FROM tracks")
+    suspend fun getAllFilePaths(): List<String>
+
     @Query("SELECT COUNT(*) FROM tracks WHERE isLiked = 1")
     fun getLikedCountFlow(): Flow<Int>
 
@@ -135,6 +141,9 @@ interface TrackDao {
 
     @Query("DELETE FROM tracks WHERE id = :trackId")
     suspend fun deleteById(trackId: Long)
+
+    @Query("DELETE FROM tracks WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
 
     @Query("DELETE FROM tracks")
     suspend fun deleteAll()

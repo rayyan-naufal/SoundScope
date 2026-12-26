@@ -476,8 +476,9 @@ fun SmartMixRowItem(
                 )
             }
             Spacer(modifier = Modifier.height(2.dp))
+            val mixCountUnit = if (mix.tracks.size == 1) strings.trackSingular else strings.tracks.lowercase()
             Text(
-                text = "${mix.tracks.size} ${strings.trackSingular} • ${mix.subtitle}",
+                text = "${mix.tracks.size} $mixCountUnit • ${mix.subtitle}",
                 color = colors.textSecondary,
                 fontSize = 12.sp,
                 maxLines = 1,
@@ -657,8 +658,9 @@ fun PlaylistDetailView(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val trackCountUnit = if (tracks.size == 1) strings.trackSingular else strings.tracks.lowercase()
             Text(
-                text = "${tracks.size} ${strings.trackSingular}",
+                text = "${tracks.size} $trackCountUnit",
                 color = colors.textSecondary,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(end = 4.dp)

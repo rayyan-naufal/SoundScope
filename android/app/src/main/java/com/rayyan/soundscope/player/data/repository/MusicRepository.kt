@@ -6,10 +6,12 @@ import com.rayyan.soundscope.player.data.local.entity.PlaylistEntity
 import com.rayyan.soundscope.player.data.local.entity.PlaylistTrackCrossRef
 import com.rayyan.soundscope.player.data.local.entity.PlaylistWithTracks
 import com.rayyan.soundscope.player.data.local.entity.TrackEntity
+import com.rayyan.soundscope.player.data.scanner.DeviceAudioFolder
 import com.rayyan.soundscope.player.data.scanner.LocalAudioScanner
 import com.rayyan.soundscope.player.data.scanner.ScanProgress
 import com.rayyan.soundscope.player.data.sync.MetadataSyncManager
 import android.net.Uri
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
@@ -98,8 +100,48 @@ class MusicRepository(
     fun getTotalDurationMsFlow(): Flow<Long?> = trackDao.getTotalDurationMsFlow()
 
     // --- Audio Scanning & Ingestion ---
-    fun scanAndSyncTracks(): Flow<ScanProgress> = flow {
-        scanner.scanDeviceAudio { batch ->
+    suspend fun discoverAudioFolders(): List<DeviceAudioFolder> = withContext(Dispatchers.IO) {
+        scanner.discoverAudioFolders()
+    }
+
+    suspend fun getTotalTrackCount(): Int = withContext(Dispatchers.IO) {
+        trackDao.getTotalCount()
+    }
+
+    suspend fun pruneTracksOutsideFolders(includedFolders: Set<String>): Int = withContext(Dispatchers.IO) {
+        if (includedFolders.isEmpty()) return@withContext 0
+        val normalizedIncluded = includedFolders
+            .map { LocalAudioScanner.normalizeFolderPath(it) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        if (normalizedIncluded.isEmpty()) return@withContext 0
+
+        val idsToDelete = trackDao.getAllTracks()
+            .filter { track ->
+                val parent = LocalAudioScanner.normalizeFolderPath(File(track.filePath).parent)
+                parent !in normalizedIncluded
+            }
+            .map { it.id }
+
+        idsToDelete.chunked(500).forEach { chunk ->
+            trackDao.deleteByIds(chunk)
+        }
+        idsToDelete.size
+    }
+
+    fun scanAndSyncTracks(
+        includedFolders: Set<String> = emptySet(),
+        incremental: Boolean = false
+    ): Flow<ScanProgress> = flow {
+        val existingPaths = if (incremental) {
+            withContext(Dispatchers.IO) { trackDao.getAllFilePaths().toHashSet() }
+        } else {
+            emptySet()
+        }
+        scanner.scanDeviceAudio(
+            includedFolders = includedFolders,
+            existingPaths = existingPaths
+        ) { batch ->
             withContext(Dispatchers.IO) {
                 val toInsert = mutableListOf<TrackEntity>()
                 val toUpdate = mutableListOf<TrackEntity>()

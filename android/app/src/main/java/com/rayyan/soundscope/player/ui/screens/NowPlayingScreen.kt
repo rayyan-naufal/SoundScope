@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -55,12 +56,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -93,10 +96,7 @@ import com.rayyan.soundscope.player.data.preferences.AppPreferences
 import com.rayyan.soundscope.player.data.preferences.LyricsFontSize
 import com.rayyan.soundscope.player.player.RepeatMode
 import com.rayyan.soundscope.player.ui.components.CompactChoiceChip
-import com.rayyan.soundscope.player.ui.components.GenreBadge
-import com.rayyan.soundscope.player.ui.components.MoodBadge
 import com.rayyan.soundscope.player.ui.components.RadioTuningControls
-import com.rayyan.soundscope.player.ui.components.TempoBadge
 import com.rayyan.soundscope.player.ui.components.formatDuration
 import com.rayyan.soundscope.player.ui.i18n.appStrings
 import com.rayyan.soundscope.player.ui.theme.ColorDanger
@@ -147,6 +147,7 @@ fun NowPlayingScreen(
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
     var showLyricsTab by remember { mutableStateOf(false) }
+    var showLyricsSettingsSheet by remember { mutableStateOf(false) }
     var showCandidateDialog by remember { mutableStateOf(false) }
     var showRadioDialog by remember { mutableStateOf(false) }
 
@@ -503,6 +504,32 @@ fun NowPlayingScreen(
             )
         }
 
+        // --- Lyrics Settings Bottom Sheet ---
+        if (showLyricsSettingsSheet) {
+            val isSyncedActive = activeResult?.synced == true && activeResult.baseLines.isNotEmpty()
+            LyricsSettingsBottomSheet(
+                lyricsState = lyricsState,
+                lyricsFontSize = lyricsFontSize,
+                isSyncedActive = isSyncedActive,
+                onSelectProvider = { provider ->
+                    playerViewModel.loadLyricsForTrack(track, provider, forceRefresh = true)
+                },
+                onOpenCandidates = {
+                    showLyricsSettingsSheet = false
+                    if (lyricsState.activeProvider != LyricsProvider.LOCAL) {
+                        showCandidateDialog = true
+                        playerViewModel.searchLyricsCandidates(track, lyricsState.activeProvider)
+                    }
+                },
+                onSelectFontSize = { size ->
+                    appPrefs.setLyricsFontSize(size)
+                },
+                onNudgeOffset = { deltaMs -> playerViewModel.nudgeLyricsOffset(track, deltaMs) },
+                onResetOffset = { playerViewModel.resetLyricsOffset(track) },
+                onDismiss = { showLyricsSettingsSheet = false }
+            )
+        }
+
         // Main center content: Cover OR Synced Lyrics Panel
         if (showLyricsTab) {
             LyricsPanel(
@@ -510,24 +537,8 @@ fun NowPlayingScreen(
                 lyricsState = lyricsState,
                 currentPositionMs = currentMs,
                 lyricsFontSize = lyricsFontSize,
-                onCycleFontSize = { step ->
-                    val sizes = LyricsFontSize.entries
-                    val idx = sizes.indexOf(lyricsFontSize).coerceAtLeast(0)
-                    val nextIdx = (idx + step).coerceIn(0, sizes.lastIndex)
-                    appPrefs.setLyricsFontSize(sizes[nextIdx])
-                },
-                onSelectProvider = { provider ->
-                    playerViewModel.loadLyricsForTrack(track, provider, forceRefresh = true)
-                },
-                onOpenCandidates = {
-                    if (lyricsState.activeProvider != LyricsProvider.LOCAL) {
-                        showCandidateDialog = true
-                        playerViewModel.searchLyricsCandidates(track, lyricsState.activeProvider)
-                    }
-                },
+                onOpenSettings = { showLyricsSettingsSheet = true },
                 onSeekTo = { ms -> playerViewModel.seekTo(ms) },
-                onNudgeOffset = { deltaMs -> playerViewModel.nudgeLyricsOffset(track, deltaMs) },
-                onResetOffset = { playerViewModel.resetLyricsOffset(track) },
                 onDismissError = { playerViewModel.clearLyricsError() },
                 modifier = Modifier
                     .weight(1f)
@@ -541,10 +552,11 @@ fun NowPlayingScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 8.dp)
                     .aspectRatio(1f)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(colors.surfaceElevated),
+                    .background(colors.surfaceElevated)
+                    .border(1.dp, colors.border.copy(alpha = 0.4f), RoundedCornerShape(20.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (track.coverUriString != null) {
@@ -593,34 +605,6 @@ fun NowPlayingScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-
-                // Badges row (Parent Genre, Multi-Styles, Moods, Tempo, Decade)
-                Row(
-                    modifier = Modifier
-                        .padding(top = 6.dp)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val styles = track.stylesList()
-                    val moods = track.moodList()
-                    if (!track.parentGenre.isNullOrBlank()) {
-                        GenreBadge(text = track.parentGenre)
-                    }
-                    for (s in styles) {
-                        if (s != track.parentGenre) {
-                            GenreBadge(text = s)
-                        }
-                    }
-                    for (m in moods) {
-                        MoodBadge(mood = m)
-                    }
-                    if (!track.tempo.isNullOrBlank()) {
-                        TempoBadge(tempo = track.tempo)
-                    }
-                    if (!track.decade.isNullOrBlank()) {
-                        GenreBadge(text = track.decade)
-                    }
-                }
             }
 
             IconButton(
@@ -636,28 +620,52 @@ fun NowPlayingScreen(
             }
         }
 
-        // Quick Action Row: Playback Speed, Add to Playlist, Track Info
+        // Balanced Centered Secondary Action Strip: Add to Playlist, Speed, Inspector
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                .padding(top = 12.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.surfaceElevated)
+                    .border(1.dp, colors.border.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                    .clickable { onRequestAddToPlaylist(track) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                    contentDescription = strings.addToPlaylist,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = strings.navPlaylists,
+                    color = colors.textPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
             val isSpeedModified = abs(playerState.playbackSpeed - 1.0f) >= 0.01f
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(if (isSpeedModified) colors.primary.copy(alpha = 0.16f) else colors.surfaceElevated)
                     .border(
                         1.dp,
-                        if (isSpeedModified) colors.primary else colors.border,
-                        RoundedCornerShape(14.dp)
+                        if (isSpeedModified) colors.primary else colors.border.copy(alpha = 0.7f),
+                        RoundedCornerShape(16.dp)
                     )
                     .clickable { showSpeedDialog = true }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Speed,
@@ -673,32 +681,32 @@ fun NowPlayingScreen(
                 )
             }
 
-            IconButton(
-                onClick = { onRequestAddToPlaylist(track) },
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
-                    contentDescription = strings.addToPlaylist,
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-
-            IconButton(
-                onClick = { onShowTrackInfo(track) },
-                modifier = Modifier.size(36.dp)
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.surfaceElevated)
+                    .border(1.dp, colors.border.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                    .clickable { onShowTrackInfo(track) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Info,
                     contentDescription = strings.trackInfo,
                     tint = colors.textSecondary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = strings.trackInfo,
+                    color = colors.textPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
                 )
             }
         }
 
-        // Progress Slider
+        // Sleek Desktop-Matched Progress Scrubber
         Slider(
             value = currentMs.toFloat().coerceIn(0f, durationMs.toFloat()),
             onValueChange = {
@@ -710,11 +718,26 @@ fun NowPlayingScreen(
                 isDraggingSlider = false
             },
             valueRange = 0f..durationMs.toFloat(),
-            colors = SliderDefaults.colors(
-                thumbColor = colors.primary,
-                activeTrackColor = colors.primary,
-                inactiveTrackColor = colors.border
-            ),
+            thumb = {
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .background(colors.primary)
+                )
+            },
+            track = { sliderState ->
+                SliderDefaults.Track(
+                    sliderState = sliderState,
+                    colors = SliderDefaults.colors(
+                        activeTrackColor = colors.primary,
+                        inactiveTrackColor = colors.border
+                    ),
+                    thumbTrackGapSize = 0.dp,
+                    drawStopIndicator = null,
+                    modifier = Modifier.height(4.dp)
+                )
+            },
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -817,12 +840,8 @@ private fun LyricsPanel(
     lyricsState: LyricsUiState,
     currentPositionMs: Long,
     lyricsFontSize: LyricsFontSize,
-    onCycleFontSize: (Int) -> Unit,
-    onSelectProvider: (LyricsProvider) -> Unit,
-    onOpenCandidates: () -> Unit,
+    onOpenSettings: () -> Unit,
     onSeekTo: (Long) -> Unit,
-    onNudgeOffset: (Int) -> Unit,
-    onResetOffset: () -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -866,80 +885,62 @@ private fun LyricsPanel(
             .border(1.dp, colors.border, RoundedCornerShape(16.dp))
             .padding(12.dp)
     ) {
-        // Provider switcher row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            LyricsProvider.entries.forEach { provider ->
-                CompactChoiceChip(
-                    label = if (provider == LyricsProvider.LOCAL) strings.localLyrics else provider.label,
-                    selected = lyricsState.activeProvider == provider,
-                    onClick = { onSelectProvider(provider) }
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Sync badge, Font Size chips & Candidate picker action row
+        // Minimal Top Bar: left = status + subtle offset badge (if non-zero), right = Tune settings icon
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val syncText = when {
-                lyricsState.activeProvider == LyricsProvider.LOCAL && (activeResult == null || !activeResult.hasLyrics) ->
-                    strings.localLyrics
-                activeResult == null || !activeResult.hasLyrics -> strings.onlineLyrics
-                activeResult.synced -> "${activeResult.provider.label} · Synced"
-                else -> "${activeResult.provider.label} · No sync"
-            }
-            Text(
-                text = syncText,
-                color = if (activeResult?.synced == true) colors.primary else colors.textSecondary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f, fill = false),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f)
             ) {
-                OffsetButton(label = "A-") { onCycleFontSize(-1) }
-                OffsetButton(label = "A+") { onCycleFontSize(1) }
-
-                if (lyricsState.activeProvider != LyricsProvider.LOCAL) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(colors.surfaceElevated)
-                            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
-                            .clickable(onClick = onOpenCandidates)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = strings.searchLyrics,
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = strings.searchLyrics,
-                            color = colors.textPrimary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
+                val syncText = when {
+                    lyricsState.activeProvider == LyricsProvider.LOCAL && (activeResult == null || !activeResult.hasLyrics) ->
+                        strings.localLyrics
+                    activeResult == null || !activeResult.hasLyrics -> lyricsState.activeProvider.label
+                    activeResult.synced -> "${activeResult.provider.label} · Synced"
+                    else -> "${activeResult.provider.label} · No sync"
                 }
+                Text(
+                    text = syncText,
+                    color = if (activeResult?.synced == true) colors.primary else colors.textSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                if (activeResult?.synced == true && lyricsState.offsetMs != 0) {
+                    Text(
+                        text = LrcParser.formatOffsetLabel(lyricsState.offsetMs),
+                        color = colors.primary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(colors.primary.copy(alpha = 0.14f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surfaceElevated)
+                    .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenSettings),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Tune,
+                    contentDescription = strings.lyricsSettingsTitle,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
 
@@ -978,7 +979,7 @@ private fun LyricsPanel(
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         // Lyrics scrolling area
         Box(
@@ -1061,33 +1062,166 @@ private fun LyricsPanel(
                 }
             }
         }
+    }
+}
 
-        // Timing Offset Controls (shown when synced lyrics are active)
-        if (activeResult?.synced == true && displayLines.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LyricsSettingsBottomSheet(
+    lyricsState: LyricsUiState,
+    lyricsFontSize: LyricsFontSize,
+    isSyncedActive: Boolean,
+    onSelectProvider: (LyricsProvider) -> Unit,
+    onOpenCandidates: () -> Unit,
+    onSelectFontSize: (LyricsFontSize) -> Unit,
+    onNudgeOffset: (Int) -> Unit,
+    onResetOffset: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = soundScopeColors()
+    val strings = appStrings()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.surface,
+        dragHandle = {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.surfaceElevated)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OffsetButton(label = "-0.5s") { onNudgeOffset(-500) }
-                OffsetButton(label = "-0.1s") { onNudgeOffset(-100) }
+                    .padding(vertical = 10.dp)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(colors.border)
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                text = strings.lyricsSettingsTitle,
+                color = colors.textPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            // 1. Source Provider chips
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = LrcParser.formatOffsetLabel(lyricsState.offsetMs),
-                    color = if (lyricsState.offsetMs != 0) colors.primary else colors.textPrimary,
+                    text = strings.lyricsSourceLabel,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onResetOffset)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                    fontWeight = FontWeight.SemiBold
                 )
-                OffsetButton(label = "+0.1s") { onNudgeOffset(100) }
-                OffsetButton(label = "+0.5s") { onNudgeOffset(500) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LyricsProvider.entries.forEach { provider ->
+                        CompactChoiceChip(
+                            label = if (provider == LyricsProvider.LOCAL) strings.localLyrics else provider.label,
+                            selected = lyricsState.activeProvider == provider,
+                            onClick = { onSelectProvider(provider) }
+                        )
+                    }
+                }
+            }
+
+            // 2. Search Lyrics button (when provider != LOCAL)
+            if (lyricsState.activeProvider != LyricsProvider.LOCAL) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surfaceElevated)
+                        .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpenCandidates)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = strings.searchLyrics,
+                        tint = colors.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "${strings.searchLyrics} (${lyricsState.activeProvider.label})",
+                        color = colors.textPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            // 3. Font Size selector
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = strings.lyricsFontSizeLabel,
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val sizes = listOf(
+                        LyricsFontSize.SMALL to strings.fontSmall,
+                        LyricsFontSize.MEDIUM to strings.fontMedium,
+                        LyricsFontSize.LARGE to strings.fontLarge
+                    )
+                    sizes.forEach { (size, label) ->
+                        CompactChoiceChip(
+                            label = label,
+                            selected = lyricsFontSize == size,
+                            onClick = { onSelectFontSize(size) }
+                        )
+                    }
+                }
+            }
+
+            // 4. Sync Offset controls (when synced lyrics are active)
+            if (isSyncedActive) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = strings.syncOffset,
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surfaceElevated)
+                            .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OffsetButton(label = "-0.5s") { onNudgeOffset(-500) }
+                        OffsetButton(label = "-0.1s") { onNudgeOffset(-100) }
+                        Text(
+                            text = LrcParser.formatOffsetLabel(lyricsState.offsetMs),
+                            color = if (lyricsState.offsetMs != 0) colors.primary else colors.textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onResetOffset)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                        OffsetButton(label = "+0.1s") { onNudgeOffset(100) }
+                        OffsetButton(label = "+0.5s") { onNudgeOffset(500) }
+                    }
+                }
             }
         }
     }

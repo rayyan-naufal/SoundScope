@@ -21,11 +21,65 @@ data class ScanProgress(
     val isCompleted: Boolean = false
 )
 
+data class DeviceAudioFolder(
+    val folderPath: String,
+    val folderName: String,
+    val trackCount: Int
+)
+
 class LocalAudioScanner(val context: Context) {
 
-    fun scanDeviceAudio(onBatchReady: (suspend (List<TrackEntity>) -> Unit)? = null): Flow<ScanProgress> = flow {
+    fun discoverAudioFolders(): List<DeviceAudioFolder> {
+        val contentResolver = context.contentResolver
+        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        } else {
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        }
+
+        val projection = arrayOf(MediaStore.Audio.Media.DATA)
+        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= 10000"
+
+        val counts = mutableMapOf<String, Int>()
+        contentResolver.query(collection, projection, selection, null, null)?.use { c ->
+            val dataCol = c.getColumnIndex(MediaStore.Audio.Media.DATA)
+            if (dataCol != -1) {
+                while (c.moveToNext()) {
+                    val path = c.getString(dataCol) ?: continue
+                    val parentPath = normalizeFolderPath(File(path).parent)
+                    if (parentPath.isNotEmpty()) {
+                        counts[parentPath] = (counts[parentPath] ?: 0) + 1
+                    }
+                }
+            }
+        }
+
+        return counts.entries
+            .map { (folderPath, trackCount) ->
+                DeviceAudioFolder(
+                    folderPath = folderPath,
+                    folderName = File(folderPath).name.ifBlank { folderPath },
+                    trackCount = trackCount
+                )
+            }
+            .sortedWith(
+                compareByDescending<DeviceAudioFolder> { it.trackCount }
+                    .thenBy { it.folderName.lowercase() }
+            )
+    }
+
+    fun scanDeviceAudio(
+        includedFolders: Set<String> = emptySet(),
+        existingPaths: Set<String> = emptySet(),
+        onBatchReady: (suspend (List<TrackEntity>) -> Unit)? = null
+    ): Flow<ScanProgress> = flow {
         val tracksToInsert = mutableListOf<TrackEntity>()
         val contentResolver = context.contentResolver
+        val normalizedIncluded = if (includedFolders.isNotEmpty()) {
+            includedFolders.map { normalizeFolderPath(it) }.filter { it.isNotEmpty() }.toSet()
+        } else {
+            emptySet()
+        }
 
         val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -59,7 +113,7 @@ class LocalAudioScanner(val context: Context) {
             sortOrder
         )
 
-        val total = cursor?.count ?: 0
+        var total = cursor?.count ?: 0
         emit(ScanProgress(scannedCount = 0, totalCount = total, isCompleted = false))
 
         var count = 0
@@ -80,7 +134,32 @@ class LocalAudioScanner(val context: Context) {
                 val id = c.getLong(idCol)
                 val path = c.getString(dataCol) ?: ""
                 val file = File(path)
+
+                if (normalizedIncluded.isNotEmpty()) {
+                    val parentFolder = normalizeFolderPath(file.parent)
+                    if (parentFolder !in normalizedIncluded) {
+                        total = (total - 1).coerceAtLeast(count)
+                        continue
+                    }
+                }
+
                 val fileName = c.getString(nameCol) ?: file.name
+
+                if (existingPaths.isNotEmpty() && path in existingPaths) {
+                    count++
+                    if (count % 50 == 0 || count == total) {
+                        emit(
+                            ScanProgress(
+                                scannedCount = count,
+                                totalCount = total,
+                                currentFileName = fileName,
+                                isCompleted = false
+                            )
+                        )
+                    }
+                    continue
+                }
+
                 var title = c.getString(titleCol) ?: ""
                 var artist = c.getString(artistCol) ?: ""
                 val album = c.getString(albumCol) ?: "Unknown Album"
@@ -112,7 +191,7 @@ class LocalAudioScanner(val context: Context) {
                 // Deep tag extraction via MediaMetadataRetriever
                 var rawGenre: String? = null
                 var bitrateKbps = 0
-                var hasEmbeddedCover = albumId > 0
+                val hasEmbeddedCover = albumId > 0
 
                 try {
                     mmr.setDataSource(context, contentUri)
@@ -127,11 +206,6 @@ class LocalAudioScanner(val context: Context) {
                         val yearStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)
                             ?: mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)
                         year = parseYear(yearStr)
-                    }
-
-                    val embeddedPic = mmr.embeddedPicture
-                    if (embeddedPic != null && embeddedPic.isNotEmpty()) {
-                        hasEmbeddedCover = true
                     }
                 } catch (_: Exception) {
                     // Ignore unreadable audio header
@@ -182,12 +256,12 @@ class LocalAudioScanner(val context: Context) {
                 count++
 
                 // Batch dispatch to Room
-                if (tracksToInsert.size >= 50) {
+                if (tracksToInsert.size >= 250) {
                     onBatchReady?.invoke(tracksToInsert.toList())
                     tracksToInsert.clear()
                 }
 
-                if (count % 25 == 0 || count == total) {
+                if (count % 50 == 0 || count == total) {
                     emit(
                         ScanProgress(
                             scannedCount = count,
@@ -271,6 +345,12 @@ class LocalAudioScanner(val context: Context) {
     companion object {
         private const val MAX_TEXT_FRAME_BYTES = 262_144 // 256 KB guard for text/USLT frames
         private const val SKIP_BUFFER_BYTES = 8192
+
+        internal fun normalizeFolderPath(path: String?): String {
+            if (path.isNullOrBlank()) return ""
+            val trimmed = path.trimEnd('/', '\\')
+            return if (trimmed.isEmpty() && path.isNotEmpty()) path.substring(0, 1) else trimmed
+        }
 
         private fun readFully(input: java.io.InputStream, dest: ByteArray, count: Int): Boolean {
             var offset = 0

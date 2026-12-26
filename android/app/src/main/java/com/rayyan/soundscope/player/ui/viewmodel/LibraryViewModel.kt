@@ -6,7 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.rayyan.soundscope.player.data.local.SoundScopeDatabase
 import com.rayyan.soundscope.player.data.local.entity.TrackEntity
 import com.rayyan.soundscope.player.data.preferences.AppPreferences
+import com.rayyan.soundscope.player.data.preferences.LibraryScanMode
 import com.rayyan.soundscope.player.data.repository.MusicRepository
+import com.rayyan.soundscope.player.data.scanner.DeviceAudioFolder
 import com.rayyan.soundscope.player.data.scanner.LocalAudioScanner
 import com.rayyan.soundscope.player.data.scanner.ScanProgress
 import com.rayyan.soundscope.player.data.sync.MetadataSyncManager
@@ -16,15 +18,21 @@ import android.net.Uri
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 enum class TrackSortBy {
@@ -86,7 +94,7 @@ data class SmartMix(
     val tracks: List<TrackEntity>
 )
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = SoundScopeDatabase.getDatabase(application)
@@ -114,8 +122,17 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     val sortOrder = MutableStateFlow(SortOrder.ASC)
 
     // Scan progress state
+    private var scanJob: Job? = null
+    private var hasAutoScannedThisSession = false
+
     private val _scanProgress = MutableStateFlow<ScanProgress?>(null)
     val scanProgress: StateFlow<ScanProgress?> = _scanProgress.asStateFlow()
+
+    private val _deviceFolders = MutableStateFlow<List<DeviceAudioFolder>>(emptyList())
+    val deviceFolders: StateFlow<List<DeviceAudioFolder>> = _deviceFolders.asStateFlow()
+
+    private val _isLoadingFolders = MutableStateFlow(false)
+    val isLoadingFolders: StateFlow<Boolean> = _isLoadingFolders.asStateFlow()
 
     // Sync State
     private val _syncResult = MutableStateFlow<MetadataSyncManager.SyncResult?>(null)
@@ -142,6 +159,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     // Grouped library views
     val albums: StateFlow<List<AlbumGroup>> = allTracks
+        .debounce(150)
         .map { trackList ->
             trackList
                 .groupBy { it.album.ifBlank { "Unknown Album" }.lowercase() }
@@ -160,9 +178,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 }
                 .sortedBy { it.album.lowercase() }
         }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val artists: StateFlow<List<ArtistGroup>> = allTracks
+        .debounce(150)
         .map { trackList ->
             trackList
                 .groupBy { it.artist.ifBlank { "Unknown Artist" }.lowercase() }
@@ -181,9 +201,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 }
                 .sortedBy { it.artist.lowercase() }
         }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val topArtists: StateFlow<List<ArtistGroup>> = artists
+        .debounce(150)
         .map { artistList ->
             artistList
                 .sortedWith(
@@ -193,9 +215,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 )
                 .take(10)
         }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val folders: StateFlow<List<FolderGroup>> = allTracks
+        .debounce(150)
         .map { trackList ->
             trackList
                 .groupBy { File(it.filePath).parent ?: "Unknown" }
@@ -209,6 +233,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 }
                 .sortedBy { it.folderName.lowercase() }
         }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     // Taxonomy values for HomeScreen
@@ -220,7 +245,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     // Smart Mixes (Spotify-like Style, Mood, and Decade mixes generated offline)
     val smartMixes: StateFlow<List<SmartMix>> = allTracks
+        .debounce(150)
         .map { tracks -> computeSmartMixes(tracks) }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     private val _selectedSmartMix = MutableStateFlow<SmartMix?>(null)
@@ -331,14 +358,55 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         .map { it ?: 0L }
         .stateIn(viewModelScope, SharingStarted.Lazily, 0L)
 
-    fun startAudioScan() {
-        viewModelScope.launch {
-            repository.scanAndSyncTracks().collect { progress ->
-                _scanProgress.value = progress
-                if (progress.isCompleted) {
-                    kotlinx.coroutines.delay(2000)
-                    _scanProgress.value = null
+    fun startAudioScan(incremental: Boolean = false) {
+        if (scanJob?.isActive == true) return
+        val includedFolders = appPrefs.selectedFolders.value
+        scanJob = viewModelScope.launch {
+            try {
+                repository.scanAndSyncTracks(
+                    includedFolders = includedFolders,
+                    incremental = incremental
+                ).collect { progress ->
+                    _scanProgress.value = progress
+                    if (progress.isCompleted) {
+                        kotlinx.coroutines.delay(2000)
+                        _scanProgress.value = null
+                    }
                 }
+            } finally {
+                scanJob = null
+            }
+        }
+    }
+
+    fun maybeAutoScanOnLaunch() {
+        if (hasAutoScannedThisSession) return
+        hasAutoScannedThisSession = true
+        viewModelScope.launch {
+            val isDbEmpty = repository.getTotalTrackCount() == 0
+            if (isDbEmpty || appPrefs.scanMode.value == LibraryScanMode.AUTO_ON_LAUNCH) {
+                startAudioScan(incremental = !isDbEmpty)
+            }
+        }
+    }
+
+    fun loadDeviceFolders() {
+        if (_isLoadingFolders.value) return
+        viewModelScope.launch {
+            _isLoadingFolders.value = true
+            try {
+                _deviceFolders.value = repository.discoverAudioFolders()
+            } finally {
+                _isLoadingFolders.value = false
+            }
+        }
+    }
+
+    fun pruneTracksOutsideSelectedFolders(onDone: (Int) -> Unit = {}) {
+        viewModelScope.launch {
+            val deletedCount = repository.pruneTracksOutsideFolders(appPrefs.selectedFolders.value)
+            withContext(Dispatchers.Main) {
+                onDone(deletedCount)
             }
         }
     }

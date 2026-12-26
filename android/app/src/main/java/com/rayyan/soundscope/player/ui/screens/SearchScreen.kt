@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -72,10 +73,6 @@ import com.rayyan.soundscope.player.ui.components.TrackRowItem
 import com.rayyan.soundscope.player.ui.i18n.AppStrings
 import com.rayyan.soundscope.player.ui.i18n.appStrings
 import com.rayyan.soundscope.player.ui.theme.ColorLiked
-import com.rayyan.soundscope.player.ui.theme.TempoFastColor
-import com.rayyan.soundscope.player.ui.theme.TempoMidColor
-import com.rayyan.soundscope.player.ui.theme.TempoSlowColor
-import com.rayyan.soundscope.player.ui.theme.TempoVeryFastColor
 import com.rayyan.soundscope.player.ui.theme.soundScopeColors
 import com.rayyan.soundscope.player.ui.viewmodel.LibraryViewModel
 import com.rayyan.soundscope.player.ui.viewmodel.PlayerViewModel
@@ -123,7 +120,17 @@ fun SearchScreen(
     val playerState by playerViewModel.playerState.collectAsState()
 
     var activeSheet by remember { mutableStateOf<FilterSheetType?>(null) }
+    var showFiltersHubSheet by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
+
+    val taxonomyFilterCount = listOf(
+        selectedDecade,
+        selectedParentGenre,
+        selectedGenre,
+        selectedSubGenre,
+        selectedMood,
+        selectedTempo
+    ).count { it != null }
 
     Column(
         modifier = modifier
@@ -262,72 +269,7 @@ fun SearchScreen(
             }
         }
 
-        // --- 3. Cascading Taxonomy Filter Selectors (Decade, Parent Genre, Genre, Subgenre, Mood, Tempo) ---
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp, bottom = 4.dp)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SearchFilterChip(
-                icon = "📅",
-                label = strings.filterDecade,
-                selectedValue = selectedDecade,
-                count = if (selectedDecade != null) filterOptions.decadeCounts[selectedDecade] else null,
-                onClick = { activeSheet = FilterSheetType.DECADE },
-                onClear = { libraryViewModel.setDecadeFilter(null) }
-            )
-
-            SearchFilterChip(
-                icon = "🏷️",
-                label = strings.filterParentGenre,
-                selectedValue = selectedParentGenre,
-                count = if (selectedParentGenre != null) filterOptions.parentCounts[selectedParentGenre] else null,
-                onClick = { activeSheet = FilterSheetType.PARENT_GENRE },
-                onClear = { libraryViewModel.setParentGenreFilter(null) }
-            )
-
-            SearchFilterChip(
-                icon = "🎸",
-                label = strings.filterGenre,
-                selectedValue = selectedGenre,
-                count = if (selectedGenre != null) filterOptions.genreCounts[selectedGenre] else null,
-                onClick = { activeSheet = FilterSheetType.GENRE },
-                onClear = { libraryViewModel.setGenreFilter(null) }
-            )
-
-            SearchFilterChip(
-                icon = "🎛️",
-                label = strings.filterSubGenre,
-                selectedValue = selectedSubGenre,
-                count = if (selectedSubGenre != null) filterOptions.subGenreCounts[selectedSubGenre] else null,
-                onClick = { activeSheet = FilterSheetType.SUBGENRE },
-                onClear = { libraryViewModel.setSubGenreFilter(null) }
-            )
-
-            SearchFilterChip(
-                icon = "🎭",
-                label = strings.filterMood,
-                selectedValue = selectedMood,
-                count = if (selectedMood != null) filterOptions.moodCounts[selectedMood] else null,
-                onClick = { activeSheet = FilterSheetType.MOOD },
-                onClear = { libraryViewModel.setMoodFilter(null) }
-            )
-
-            SearchFilterChip(
-                icon = "⚡",
-                label = strings.filterTempo,
-                selectedValue = selectedTempo,
-                count = if (selectedTempo != null) filterOptions.tempoCounts[selectedTempo] else null,
-                onClick = { activeSheet = FilterSheetType.TEMPO },
-                onClear = { libraryViewModel.setTempoFilter(null) }
-            )
-        }
-
-        // --- 4. Quick Pills Row (Liked + Tempo Quick Toggles) ---
+        // --- 3. Single Compact Filter Bar (Liked + Filters pill + inline active filter chips only) ---
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -347,232 +289,272 @@ fun SearchScreen(
                     imageVector = Icons.Default.Favorite,
                     contentDescription = strings.filterLiked,
                     tint = if (isLikedOnly) ColorLiked else colors.textTertiary,
-                    modifier = Modifier.size(12.dp)
+                    modifier = Modifier.size(13.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = strings.filterLiked,
                     fontSize = 11.sp,
-                    fontWeight = if (isLikedOnly) FontWeight.Bold else FontWeight.Normal,
+                    fontWeight = if (isLikedOnly) FontWeight.Bold else FontWeight.Medium,
                     color = if (isLikedOnly) ColorLiked else colors.textSecondary
                 )
             }
 
-            val slowCount = filterOptions.tempoCounts["Slow"] ?: 0
-            if (slowCount > 0 || selectedTempo == "Slow") {
-                QuickSearchPill(
-                    isSelected = selectedTempo == "Slow",
-                    onClick = { libraryViewModel.setTempoFilter(if (selectedTempo == "Slow") null else "Slow") },
-                    activeColor = TempoSlowColor,
-                    activeBg = TempoSlowColor.copy(alpha = 0.2f)
-                ) {
-                    Text(
-                        text = "🐢 Slow ($slowCount)",
-                        fontSize = 11.sp,
-                        fontWeight = if (selectedTempo == "Slow") FontWeight.Bold else FontWeight.Normal,
-                        color = if (selectedTempo == "Slow") TempoSlowColor else colors.textSecondary
-                    )
-                }
-            }
-
-            val midCount = filterOptions.tempoCounts["Mid-tempo"] ?: 0
-            if (midCount > 0 || selectedTempo == "Mid-tempo") {
-                QuickSearchPill(
-                    isSelected = selectedTempo == "Mid-tempo",
-                    onClick = { libraryViewModel.setTempoFilter(if (selectedTempo == "Mid-tempo") null else "Mid-tempo") },
-                    activeColor = TempoMidColor,
-                    activeBg = TempoMidColor.copy(alpha = 0.2f)
-                ) {
-                    Text(
-                        text = "🚶 Mid ($midCount)",
-                        fontSize = 11.sp,
-                        fontWeight = if (selectedTempo == "Mid-tempo") FontWeight.Bold else FontWeight.Normal,
-                        color = if (selectedTempo == "Mid-tempo") TempoMidColor else colors.textSecondary
-                    )
-                }
-            }
-
-            val fastCount = filterOptions.tempoCounts["Fast"] ?: 0
-            if (fastCount > 0 || selectedTempo == "Fast") {
-                QuickSearchPill(
-                    isSelected = selectedTempo == "Fast",
-                    onClick = { libraryViewModel.setTempoFilter(if (selectedTempo == "Fast") null else "Fast") },
-                    activeColor = TempoFastColor,
-                    activeBg = TempoFastColor.copy(alpha = 0.2f)
-                ) {
-                    Text(
-                        text = "⚡ Fast ($fastCount)",
-                        fontSize = 11.sp,
-                        fontWeight = if (selectedTempo == "Fast") FontWeight.Bold else FontWeight.Normal,
-                        color = if (selectedTempo == "Fast") TempoFastColor else colors.textSecondary
-                    )
-                }
-            }
-
-            val vfastCount = filterOptions.tempoCounts["Very Fast"] ?: 0
-            if (vfastCount > 0 || selectedTempo == "Very Fast") {
-                QuickSearchPill(
-                    isSelected = selectedTempo == "Very Fast",
-                    onClick = { libraryViewModel.setTempoFilter(if (selectedTempo == "Very Fast") null else "Very Fast") },
-                    activeColor = TempoVeryFastColor,
-                    activeBg = TempoVeryFastColor.copy(alpha = 0.2f)
-                ) {
-                    Text(
-                        text = "🔥 V.Fast ($vfastCount)",
-                        fontSize = 11.sp,
-                        fontWeight = if (selectedTempo == "Very Fast") FontWeight.Bold else FontWeight.Normal,
-                        color = if (selectedTempo == "Very Fast") TempoVeryFastColor else colors.textSecondary
-                    )
-                }
-            }
-        }
-
-        // --- 5. Results Summary & Sort Row + Action Buttons ---
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            // Compact Filters Pill (opens Filters Hub BottomSheet)
+            QuickSearchPill(
+                isSelected = taxonomyFilterCount > 0,
+                onClick = { showFiltersHubSheet = true },
+                activeColor = colors.primary,
+                activeBg = colors.primary.copy(alpha = 0.16f)
             ) {
-                Text(
-                    text = "${searchResults.size} ${strings.tracks.lowercase()} • ${formatDurationSummary(filteredDurationMs)}",
-                    color = colors.textSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
+                Icon(
+                    imageVector = Icons.Default.FilterList,
+                    contentDescription = strings.filtersLabel,
+                    tint = if (taxonomyFilterCount > 0) colors.primary else colors.textSecondary,
+                    modifier = Modifier.size(14.dp)
                 )
-
-                // Sort control chip + Asc/Desc toggle
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Box {
-                        Row(
-                            modifier = Modifier
-                                .height(28.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(colors.surfaceElevated)
-                                .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-                                .clickable { showSortMenu = true }
-                                .padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = searchSortLabel(sortBy, strings),
-                                color = colors.textPrimary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Icon(
-                                imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = strings.sortBy,
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-
-                        DropdownMenu(
-                            expanded = showSortMenu,
-                            onDismissRequest = { showSortMenu = false },
-                            modifier = Modifier.background(colors.surfaceElevated)
-                        ) {
-                            TrackSortBy.entries.forEach { option ->
-                                val isCurrentSort = sortBy == option
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = searchSortLabel(option, strings),
-                                            color = if (isCurrentSort) colors.primary else colors.textPrimary,
-                                            fontWeight = if (isCurrentSort) FontWeight.Bold else FontWeight.Normal,
-                                            fontSize = 13.sp
-                                        )
-                                    },
-                                    trailingIcon = if (isCurrentSort) {
-                                        {
-                                            Icon(
-                                                imageVector = Icons.Default.Check,
-                                                contentDescription = null,
-                                                tint = colors.primary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    } else null,
-                                    onClick = {
-                                        libraryViewModel.setSortBy(option)
-                                        showSortMenu = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    IconButton(
-                        onClick = { libraryViewModel.toggleSortOrder() },
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = strings.filtersLabel,
+                    fontSize = 11.sp,
+                    fontWeight = if (taxonomyFilterCount > 0) FontWeight.Bold else FontWeight.Medium,
+                    color = if (taxonomyFilterCount > 0) colors.primary else colors.textPrimary
+                )
+                if (taxonomyFilterCount > 0) {
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Box(
                         modifier = Modifier
-                            .size(28.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.surfaceElevated)
-                            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(colors.primary),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = if (sortOrder == SortOrder.ASC) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
-                            contentDescription = if (sortOrder == SortOrder.ASC) strings.sortAsc else strings.sortDesc,
-                            tint = colors.primary,
-                            modifier = Modifier.size(14.dp)
+                        Text(
+                            text = "$taxonomyFilterCount",
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        if (searchResults.isNotEmpty()) {
-                            playerViewModel.playQueue(searchResults, 0)
+            // Inline active filter chips (shown ONLY when selected)
+            if (selectedDecade != null) {
+                SearchFilterChip(
+                    icon = "📅",
+                    label = strings.filterDecade,
+                    selectedValue = selectedDecade,
+                    count = filterOptions.decadeCounts[selectedDecade],
+                    onClick = { activeSheet = FilterSheetType.DECADE },
+                    onClear = { libraryViewModel.setDecadeFilter(null) }
+                )
+            }
+            if (selectedParentGenre != null) {
+                SearchFilterChip(
+                    icon = "🏷️",
+                    label = strings.filterParentGenre,
+                    selectedValue = selectedParentGenre,
+                    count = filterOptions.parentCounts[selectedParentGenre],
+                    onClick = { activeSheet = FilterSheetType.PARENT_GENRE },
+                    onClear = { libraryViewModel.setParentGenreFilter(null) }
+                )
+            }
+            if (selectedGenre != null) {
+                SearchFilterChip(
+                    icon = "🎸",
+                    label = strings.filterGenre,
+                    selectedValue = selectedGenre,
+                    count = filterOptions.genreCounts[selectedGenre],
+                    onClick = { activeSheet = FilterSheetType.GENRE },
+                    onClear = { libraryViewModel.setGenreFilter(null) }
+                )
+            }
+            if (selectedSubGenre != null) {
+                SearchFilterChip(
+                    icon = "🎛️",
+                    label = strings.filterSubGenre,
+                    selectedValue = selectedSubGenre,
+                    count = filterOptions.subGenreCounts[selectedSubGenre],
+                    onClick = { activeSheet = FilterSheetType.SUBGENRE },
+                    onClear = { libraryViewModel.setSubGenreFilter(null) }
+                )
+            }
+            if (selectedMood != null) {
+                SearchFilterChip(
+                    icon = "🎭",
+                    label = strings.filterMood,
+                    selectedValue = selectedMood,
+                    count = filterOptions.moodCounts[selectedMood],
+                    onClick = { activeSheet = FilterSheetType.MOOD },
+                    onClear = { libraryViewModel.setMoodFilter(null) }
+                )
+            }
+            if (selectedTempo != null) {
+                SearchFilterChip(
+                    icon = "⚡",
+                    label = strings.filterTempo,
+                    selectedValue = selectedTempo,
+                    count = filterOptions.tempoCounts[selectedTempo],
+                    onClick = { activeSheet = FilterSheetType.TEMPO },
+                    onClear = { libraryViewModel.setTempoFilter(null) }
+                )
+            }
+        }
+
+        // --- 4. Compact Results Summary, Sort & Play/Shuffle Row ---
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Left: Count + Compact Play / Shuffle pills
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                val trackUnit = if (searchResults.size == 1) strings.trackSingular else strings.tracks.lowercase()
+                Text(
+                    text = "${searchResults.size} $trackUnit",
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+
+                Row(
+                    modifier = Modifier
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.primary)
+                        .clickable {
+                            if (searchResults.isNotEmpty()) {
+                                playerViewModel.playQueue(searchResults, 0)
+                            }
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    shape = RoundedCornerShape(20.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    modifier = Modifier.height(30.dp)
+                        .padding(horizontal = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp)
+                        contentDescription = strings.playAll,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(14.dp)
                     )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(strings.playAll, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = strings.playAll,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
 
-                OutlinedButton(
-                    onClick = {
-                        if (searchResults.isNotEmpty()) {
-                            playerViewModel.playQueue(searchResults.shuffled(), 0)
-                        }
-                    },
-                    shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, colors.border),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(30.dp)
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(colors.surfaceElevated)
+                        .border(1.dp, colors.border, CircleShape)
+                        .clickable {
+                            if (searchResults.isNotEmpty()) {
+                                playerViewModel.playQueue(searchResults.shuffled(), 0)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Shuffle,
-                        contentDescription = null,
+                        contentDescription = strings.shuffle,
                         tint = colors.textPrimary,
                         modifier = Modifier.size(14.dp)
                     )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(strings.shuffle, color = colors.textPrimary, fontSize = 11.sp)
+                }
+            }
+
+            // Right: Sort dropdown + compact 30.dp Asc/Desc Box
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surfaceElevated)
+                            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                            .clickable { showSortMenu = true }
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = searchSortLabel(sortBy, strings),
+                            color = colors.textPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Icon(
+                            imageVector = Icons.Default.ArrowDropDown,
+                            contentDescription = strings.sortBy,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = showSortMenu,
+                        onDismissRequest = { showSortMenu = false },
+                        modifier = Modifier.background(colors.surfaceElevated)
+                    ) {
+                        TrackSortBy.entries.forEach { option ->
+                            val isCurrentSort = sortBy == option
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = searchSortLabel(option, strings),
+                                        color = if (isCurrentSort) colors.primary else colors.textPrimary,
+                                        fontWeight = if (isCurrentSort) FontWeight.Bold else FontWeight.Normal,
+                                        fontSize = 13.sp
+                                    )
+                                },
+                                trailingIcon = if (isCurrentSort) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = colors.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                } else null,
+                                onClick = {
+                                    libraryViewModel.setSortBy(option)
+                                    showSortMenu = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surfaceElevated)
+                        .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                        .clickable { libraryViewModel.toggleSortOrder() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (sortOrder == SortOrder.ASC) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                        contentDescription = if (sortOrder == SortOrder.ASC) strings.sortAsc else strings.sortDesc,
+                        tint = colors.primary,
+                        modifier = Modifier.size(15.dp)
+                    )
                 }
             }
         }
@@ -636,6 +618,139 @@ fun SearchScreen(
                             }
                         }
                     )
+                }
+            }
+        }
+    }
+
+    // --- 6. Filters Hub ModalBottomSheet (lists all 6 taxonomy pickers) ---
+    if (showFiltersHubSheet) {
+        val hubSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showFiltersHubSheet = false },
+            sheetState = hubSheetState,
+            containerColor = colors.surface,
+            dragHandle = {
+                Box(
+                    modifier = Modifier
+                        .padding(vertical = 10.dp)
+                        .width(36.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(colors.border)
+                )
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .padding(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.filtersLabel,
+                        color = colors.textPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (taxonomyFilterCount > 0) {
+                        Text(
+                            text = strings.clearAll,
+                            color = colors.primary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable {
+                                libraryViewModel.setDecadeFilter(null)
+                                libraryViewModel.setParentGenreFilter(null)
+                                libraryViewModel.setGenreFilter(null)
+                                libraryViewModel.setSubGenreFilter(null)
+                                libraryViewModel.setMoodFilter(null)
+                                libraryViewModel.setTempoFilter(null)
+                            }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                val hubRows = listOf(
+                    Triple(FilterSheetType.DECADE, "📅 ${strings.filterDecade}", selectedDecade),
+                    Triple(FilterSheetType.PARENT_GENRE, "🏷️ ${strings.filterParentGenre}", selectedParentGenre),
+                    Triple(FilterSheetType.GENRE, "🎸 ${strings.filterGenre}", selectedGenre),
+                    Triple(FilterSheetType.SUBGENRE, "🎛️ ${strings.filterSubGenre}", selectedSubGenre),
+                    Triple(FilterSheetType.MOOD, "🎭 ${strings.filterMood}", selectedMood),
+                    Triple(FilterSheetType.TEMPO, "⚡ ${strings.filterTempo}", selectedTempo)
+                )
+
+                hubRows.forEach { (type, label, selectedVal) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selectedVal != null) colors.primary.copy(alpha = 0.12f) else colors.surfaceElevated)
+                            .border(
+                                1.dp,
+                                if (selectedVal != null) colors.primary.copy(alpha = 0.5f) else colors.border,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .clickable {
+                                showFiltersHubSheet = false
+                                activeSheet = type
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = label,
+                            color = colors.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = selectedVal ?: strings.all,
+                                color = if (selectedVal != null) colors.primary else colors.textTertiary,
+                                fontSize = 13.sp,
+                                fontWeight = if (selectedVal != null) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                            if (selectedVal != null) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = strings.clearAll,
+                                    tint = colors.primary,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable {
+                                            when (type) {
+                                                FilterSheetType.DECADE -> libraryViewModel.setDecadeFilter(null)
+                                                FilterSheetType.PARENT_GENRE -> libraryViewModel.setParentGenreFilter(null)
+                                                FilterSheetType.GENRE -> libraryViewModel.setGenreFilter(null)
+                                                FilterSheetType.SUBGENRE -> libraryViewModel.setSubGenreFilter(null)
+                                                FilterSheetType.MOOD -> libraryViewModel.setMoodFilter(null)
+                                                FilterSheetType.TEMPO -> libraryViewModel.setTempoFilter(null)
+                                            }
+                                        }
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = null,
+                                    tint = colors.textTertiary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
