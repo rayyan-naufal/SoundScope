@@ -14,12 +14,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -55,6 +58,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -87,8 +91,12 @@ import com.rayyan.soundscope.player.data.scanner.DeviceAudioFolder
 import com.rayyan.soundscope.player.ui.components.CompactChoiceChip
 import com.rayyan.soundscope.player.ui.components.RadioTuningControls
 import com.rayyan.soundscope.player.ui.i18n.appStrings
-import com.rayyan.soundscope.player.ui.theme.ColorDanger
-import com.rayyan.soundscope.player.ui.theme.ColorSuccess
+import com.rayyan.soundscope.player.ui.theme.LightBackground
+import com.rayyan.soundscope.player.ui.theme.LightPrimary
+import com.rayyan.soundscope.player.ui.theme.ObsidianAccent
+import com.rayyan.soundscope.player.ui.theme.ObsidianBgCanvas
+import com.rayyan.soundscope.player.ui.theme.OledBackground
+import com.rayyan.soundscope.player.ui.theme.TabularMonoStyle
 import com.rayyan.soundscope.player.ui.theme.soundScopeColors
 import com.rayyan.soundscope.player.ui.viewmodel.LibraryViewModel
 import com.rayyan.soundscope.player.ui.viewmodel.PlayerViewModel
@@ -174,11 +182,12 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(colors.background)
     ) {
-        // Top App Bar
+        // Top App Bar (edge-to-edge aware)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(colors.background)
+                .statusBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -196,17 +205,16 @@ fun SettingsScreen(
             Text(
                 text = strings.settingsTitle,
                 color = colors.textPrimary,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.headlineMedium
             )
         }
 
-        HorizontalDivider(color = colors.border.copy(alpha = 0.6f), thickness = 1.dp)
+        HorizontalDivider(color = colors.borderSubtle, thickness = 1.dp)
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
             // ──────────────────────────────────────────────────────────────
             // Section 1: Appearance
@@ -236,13 +244,15 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             val themeOptions = listOf(
-                                AppThemeMode.OBSIDIAN to strings.themeObsidian,
-                                AppThemeMode.OLED to strings.themeOled,
-                                AppThemeMode.LIGHT to strings.themeLight
+                                Triple(AppThemeMode.OBSIDIAN, strings.themeObsidian, ObsidianBgCanvas to ObsidianAccent),
+                                Triple(AppThemeMode.OLED, strings.themeOled, OledBackground to ObsidianAccent),
+                                Triple(AppThemeMode.LIGHT, strings.themeLight, LightBackground to LightPrimary)
                             )
-                            themeOptions.forEach { (mode, label) ->
+                            themeOptions.forEach { (mode, label, swatch) ->
                                 ThemeOptionCard(
                                     label = label,
+                                    swatchBg = swatch.first,
+                                    swatchAccent = swatch.second,
                                     selected = themeMode == mode,
                                     onClick = { appPrefs.setThemeMode(mode) },
                                     modifier = Modifier.weight(1f)
@@ -253,7 +263,7 @@ fun SettingsScreen(
 
                     // Dynamic Color (Android 12+)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                        HorizontalDivider(color = colors.borderSubtle)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -280,14 +290,17 @@ fun SettingsScreen(
                                 checked = dynamicColor,
                                 onCheckedChange = { appPrefs.setDynamicColor(it) },
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = if (colors.isLight) Color.White else Color(0xFF101114),
-                                    checkedTrackColor = colors.primary
+                                    checkedThumbColor = colors.onPrimary,
+                                    checkedTrackColor = colors.primary,
+                                    uncheckedThumbColor = colors.textSecondary,
+                                    uncheckedTrackColor = colors.surfaceElevated,
+                                    uncheckedBorderColor = colors.borderDefault
                                 )
                             )
                         }
                     }
 
-                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                    HorizontalDivider(color = colors.borderSubtle)
 
                     // Language selector
                     Column(
@@ -379,7 +392,7 @@ fun SettingsScreen(
                         }
                     }
 
-                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                    HorizontalDivider(color = colors.borderSubtle)
 
                     // Music Folders Picker Row
                     val folderSummary = if (selectedFolders.isEmpty()) {
@@ -397,7 +410,7 @@ fun SettingsScreen(
                         }
                     )
 
-                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                    HorizontalDivider(color = colors.borderSubtle)
 
                     // Rescan Device Music
                     val isScanning = scanProgress != null && scanProgress?.isCompleted == false
@@ -438,13 +451,13 @@ fun SettingsScreen(
                                         .height(4.dp)
                                         .clip(RoundedCornerShape(2.dp)),
                                     color = colors.primary,
-                                    trackColor = colors.border
+                                    trackColor = colors.surfaceElevated
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Text(
                                     text = "${progress.scannedCount} / ${progress.totalCount}  ${progress.currentFileName}",
                                     color = colors.textTertiary,
-                                    fontSize = 11.sp,
+                                    style = TabularMonoStyle.copy(fontSize = 11.sp),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -452,7 +465,7 @@ fun SettingsScreen(
                         }
                     }
 
-                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                    HorizontalDivider(color = colors.borderSubtle)
 
                     // Import Metadata
                     SettingsActionRow(
@@ -464,7 +477,7 @@ fun SettingsScreen(
                         }
                     )
 
-                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                    HorizontalDivider(color = colors.borderSubtle)
 
                     // Export Likes
                     SettingsActionRow(
@@ -476,7 +489,7 @@ fun SettingsScreen(
                         }
                     )
 
-                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                    HorizontalDivider(color = colors.borderSubtle)
 
                     // Import Likes
                     SettingsActionRow(
@@ -490,7 +503,7 @@ fun SettingsScreen(
 
                     // Inline syncing indicator
                     if (isSyncing) {
-                        HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                        HorizontalDivider(color = colors.borderSubtle)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -504,7 +517,7 @@ fun SettingsScreen(
                                 strokeWidth = 2.dp
                             )
                             Text(
-                                text = "Syncing...",
+                                text = strings.syncing,
                                 color = colors.textSecondary,
                                 fontSize = 13.sp
                             )
@@ -516,7 +529,7 @@ fun SettingsScreen(
                 syncResult?.let { result ->
                     Spacer(modifier = Modifier.height(10.dp))
                     val isOk = result.isSuccess
-                    val accent = if (isOk) ColorSuccess else ColorDanger
+                    val accent = if (isOk) colors.success else colors.danger
                     val summary = if (isOk) {
                         buildString {
                             if (result.matchedCount > 0) append("Matched ${result.matchedCount} / ${result.totalImported}")
@@ -527,7 +540,7 @@ fun SettingsScreen(
                             if (isEmpty()) append("Processed ${result.totalImported} items")
                         }
                     } else {
-                        result.errorMessage ?: "Sync failed"
+                        result.errorMessage ?: strings.syncFailed
                     }
                     ResultBannerCard(
                         text = summary,
@@ -542,7 +555,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                     ResultBannerCard(
                         text = msg,
-                        accentColor = ColorSuccess,
+                        accentColor = colors.success,
                         isSuccess = true,
                         onDismiss = { exportMessage = null }
                     )
@@ -595,7 +608,7 @@ fun SettingsScreen(
                         }
                     }
 
-                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                    HorizontalDivider(color = colors.borderSubtle)
 
                     // Lyrics Font Size
                     Column(
@@ -626,7 +639,7 @@ fun SettingsScreen(
                         }
                     }
 
-                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                    HorizontalDivider(color = colors.borderSubtle)
 
                     // Song Radio Tuning
                     Column(
@@ -658,7 +671,7 @@ fun SettingsScreen(
                         )
                     }
 
-                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                    HorizontalDivider(color = colors.borderSubtle)
 
                     // Autoplay Radio Toggle
                     Row(
@@ -687,8 +700,11 @@ fun SettingsScreen(
                             checked = autoplayRadio,
                             onCheckedChange = { playerViewModel.setAutoplayRadio(it) },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = if (colors.isLight) Color.White else Color(0xFF101114),
-                                checkedTrackColor = colors.primary
+                                checkedThumbColor = colors.onPrimary,
+                                checkedTrackColor = colors.primary,
+                                uncheckedThumbColor = colors.textSecondary,
+                                uncheckedTrackColor = colors.surfaceElevated,
+                                uncheckedBorderColor = colors.borderDefault
                             )
                         )
                     }
@@ -705,12 +721,12 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 SettingsCard {
-                    SettingsStatRow(label = strings.appVersionLabel, value = "v1.3.0")
-                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                    SettingsStatRow(label = strings.appVersionLabel, value = "v1.4.0")
+                    HorizontalDivider(color = colors.borderSubtle)
                     SettingsStatRow(label = strings.totalTracksLabel, value = totalTracks.toString())
-                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                    HorizontalDivider(color = colors.borderSubtle)
                     SettingsStatRow(label = strings.totalLikedLabel, value = likedTracks.toString())
-                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                    HorizontalDivider(color = colors.borderSubtle)
                     SettingsStatRow(
                         label = strings.totalDurationLabel,
                         value = formatTotalDuration(totalDurationMs)
@@ -719,7 +735,11 @@ fun SettingsScreen(
             }
 
             item {
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .height(24.dp)
+                )
             }
         }
     }
@@ -743,11 +763,10 @@ fun SettingsScreen(
 
     // Optional Prune / Rescan confirmation after saving non-empty folder filter
     if (showPruneDialog) {
-        val onPrimaryColor = if (colors.isLight) Color.White else Color(0xFF101114)
         AlertDialog(
             onDismissRequest = { showPruneDialog = false },
-            containerColor = colors.surface,
-            shape = RoundedCornerShape(16.dp),
+            containerColor = colors.surfaceElevated,
+            shape = RoundedCornerShape(18.dp),
             title = {
                 Text(
                     text = strings.pruneUnselectedFoldersTitle,
@@ -788,7 +807,7 @@ fun SettingsScreen(
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.primary,
-                            contentColor = onPrimaryColor
+                            contentColor = colors.onPrimary
                         ),
                         shape = RoundedCornerShape(14.dp)
                     ) {
@@ -817,7 +836,6 @@ private fun MusicFoldersBottomSheet(
     val colors = soundScopeColors()
     val strings = appStrings()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val onPrimaryColor = if (colors.isLight) Color.White else Color(0xFF101114)
 
     var draftSelection by remember(initialSelected) { mutableStateOf(initialSelected) }
 
@@ -825,6 +843,8 @@ private fun MusicFoldersBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.surface,
+        scrimColor = colors.bgScrim,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -832,15 +852,16 @@ private fun MusicFoldersBottomSheet(
                     .width(36.dp)
                     .height(4.dp)
                     .clip(CircleShape)
-                    .background(colors.border)
+                    .background(colors.borderStrong)
             )
         }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
-                .padding(bottom = 20.dp)
+                .padding(bottom = 16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -850,8 +871,7 @@ private fun MusicFoldersBottomSheet(
                 Text(
                     text = strings.musicFoldersTitle,
                     color = colors.textPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
+                    style = MaterialTheme.typography.headlineSmall
                 )
                 Text(
                     text = strings.all,
@@ -873,7 +893,7 @@ private fun MusicFoldersBottomSheet(
                 fontSize = 12.sp
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             when {
                 isLoading -> {
@@ -908,19 +928,19 @@ private fun MusicFoldersBottomSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 320.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(deviceFolders, key = { it.folderPath }) { folder ->
                             val isChecked = draftSelection.contains(folder.folderPath)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isChecked) colors.primary.copy(alpha = 0.12f) else colors.surfaceElevated)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isChecked) colors.primaryDim else colors.surfaceElevated)
                                     .border(
                                         1.dp,
-                                        if (isChecked) colors.primary.copy(alpha = 0.5f) else colors.border,
-                                        RoundedCornerShape(10.dp)
+                                        if (isChecked) colors.primary.copy(alpha = 0.45f) else colors.borderSubtle,
+                                        RoundedCornerShape(12.dp)
                                     )
                                     .clickable {
                                         draftSelection = if (isChecked) {
@@ -944,7 +964,7 @@ private fun MusicFoldersBottomSheet(
                                     colors = CheckboxDefaults.colors(
                                         checkedColor = colors.primary,
                                         uncheckedColor = colors.textTertiary,
-                                        checkmarkColor = onPrimaryColor
+                                        checkmarkColor = colors.onPrimary
                                     )
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
@@ -968,7 +988,7 @@ private fun MusicFoldersBottomSheet(
                                 Text(
                                     text = "${folder.trackCount}",
                                     color = if (isChecked) colors.primary else colors.textSecondary,
-                                    fontSize = 12.sp,
+                                    style = TabularMonoStyle,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(end = 6.dp)
                                 )
@@ -993,7 +1013,7 @@ private fun MusicFoldersBottomSheet(
                     onClick = { onSave(draftSelection) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.primary,
-                        contentColor = onPrimaryColor
+                        contentColor = colors.onPrimary
                     ),
                     shape = RoundedCornerShape(14.dp)
                 ) {
@@ -1018,15 +1038,13 @@ private fun SettingsSectionHeader(
             imageVector = icon,
             contentDescription = null,
             tint = colors.primary,
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(15.dp)
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = title.uppercase(),
             color = colors.primary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.8.sp
+            style = MaterialTheme.typography.labelSmall
         )
     }
 }
@@ -1039,9 +1057,9 @@ private fun SettingsCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(colors.surface)
-            .border(1.dp, colors.border.copy(alpha = 0.8f), RoundedCornerShape(14.dp))
+            .border(1.dp, colors.borderSubtle, RoundedCornerShape(16.dp))
     ) {
         content()
     }
@@ -1050,29 +1068,48 @@ private fun SettingsCard(
 @Composable
 private fun ThemeOptionCard(
     label: String,
+    swatchBg: Color,
+    swatchAccent: Color,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = soundScopeColors()
-    Box(
+    Row(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) colors.primary.copy(alpha = 0.16f) else colors.surfaceElevated)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) colors.primaryDim else colors.surfaceElevated)
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) colors.primary else colors.border,
-                shape = RoundedCornerShape(10.dp)
+                color = if (selected) colors.primary.copy(alpha = 0.7f) else colors.borderSubtle,
+                shape = RoundedCornerShape(12.dp)
             )
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 8.dp),
-        contentAlignment = Alignment.Center
+            .padding(vertical = 11.dp, horizontal = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(
+            modifier = Modifier
+                .size(14.dp)
+                .clip(CircleShape)
+                .background(swatchBg)
+                .border(1.dp, colors.borderDefault, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(swatchAccent)
+            )
+        }
+        Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = label,
             color = if (selected) colors.primary else colors.textPrimary,
             fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1095,13 +1132,21 @@ private fun SettingsActionRow(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = colors.primary,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.width(16.dp))
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.primaryDim),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.primary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -1141,7 +1186,7 @@ private fun SettingsStatRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1153,8 +1198,7 @@ private fun SettingsStatRow(
         Text(
             text = value,
             color = colors.textPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold
+            style = TabularMonoStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         )
     }
 }
@@ -1167,12 +1211,13 @@ private fun ResultBannerCard(
     onDismiss: () -> Unit
 ) {
     val colors = soundScopeColors()
+    val strings = appStrings()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(accentColor.copy(alpha = 0.12f))
-            .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .border(1.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1195,7 +1240,7 @@ private fun ResultBannerCard(
         ) {
             Icon(
                 imageVector = Icons.Default.Close,
-                contentDescription = "Dismiss",
+                contentDescription = strings.dismiss,
                 tint = colors.textSecondary,
                 modifier = Modifier.size(16.dp)
             )

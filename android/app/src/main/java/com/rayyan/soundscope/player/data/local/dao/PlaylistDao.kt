@@ -18,6 +18,10 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlists ORDER BY updatedAt DESC")
     fun getAllPlaylistsFlow(): Flow<List<PlaylistEntity>>
 
+    @Transaction
+    @Query("SELECT * FROM playlists ORDER BY updatedAt DESC")
+    fun getAllPlaylistsWithTracksFlow(): Flow<List<PlaylistWithTracks>>
+
     @Query("SELECT * FROM playlists WHERE id = :playlistId")
     suspend fun getPlaylistById(playlistId: Long): PlaylistEntity?
 

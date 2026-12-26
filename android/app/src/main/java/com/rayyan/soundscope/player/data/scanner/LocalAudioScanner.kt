@@ -71,7 +71,8 @@ class LocalAudioScanner(val context: Context) {
     fun scanDeviceAudio(
         includedFolders: Set<String> = emptySet(),
         existingPaths: Set<String> = emptySet(),
-        onBatchReady: (suspend (List<TrackEntity>) -> Unit)? = null
+        onBatchReady: (suspend (List<TrackEntity>) -> Unit)? = null,
+        onScanSeenPaths: (suspend (Set<String>) -> Unit)? = null
     ): Flow<ScanProgress> = flow {
         val tracksToInsert = mutableListOf<TrackEntity>()
         val contentResolver = context.contentResolver
@@ -117,36 +118,173 @@ class LocalAudioScanner(val context: Context) {
         emit(ScanProgress(scannedCount = 0, totalCount = total, isCompleted = false))
 
         var count = 0
+        val allSeenPaths = if (onScanSeenPaths != null) HashSet<String>(total.coerceAtLeast(16)) else null
         val mmr = MediaMetadataRetriever()
 
-        cursor?.use { c ->
-            val idCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-            val dataCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
-            val nameCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
-            val titleCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-            val artistCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-            val albumCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-            val albumIdCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
-            val durationCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-            val yearCol = c.getColumnIndex(MediaStore.Audio.Media.YEAR)
+        try {
+            cursor?.use { c ->
+                val idCol = c.getColumnIndex(MediaStore.Audio.Media._ID)
+                val dataCol = c.getColumnIndex(MediaStore.Audio.Media.DATA)
+                val nameCol = c.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                val titleCol = c.getColumnIndex(MediaStore.Audio.Media.TITLE)
+                val artistCol = c.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+                val albumCol = c.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+                val albumIdCol = c.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
+                val durationCol = c.getColumnIndex(MediaStore.Audio.Media.DURATION)
+                val yearCol = c.getColumnIndex(MediaStore.Audio.Media.YEAR)
+                val dateAddedCol = c.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
 
-            while (c.moveToNext()) {
-                val id = c.getLong(idCol)
-                val path = c.getString(dataCol) ?: ""
-                val file = File(path)
+                if (idCol == -1 || dataCol == -1) return@use
 
-                if (normalizedIncluded.isNotEmpty()) {
-                    val parentFolder = normalizeFolderPath(file.parent)
-                    if (parentFolder !in normalizedIncluded) {
-                        total = (total - 1).coerceAtLeast(count)
+                while (c.moveToNext()) {
+                    val id = c.getLong(idCol)
+                    val path = c.getString(dataCol) ?: ""
+                    if (path.isNotEmpty()) {
+                        allSeenPaths?.add(path)
+                    }
+                    val file = File(path)
+
+                    if (normalizedIncluded.isNotEmpty()) {
+                        val parentFolder = normalizeFolderPath(file.parent)
+                        if (parentFolder !in normalizedIncluded) {
+                            total = (total - 1).coerceAtLeast(count)
+                            continue
+                        }
+                    }
+
+                    val fileName = (if (nameCol != -1) c.getString(nameCol) else null) ?: file.name
+
+                    if (existingPaths.isNotEmpty() && path in existingPaths) {
+                        count++
+                        if (count % 50 == 0 || count == total) {
+                            emit(
+                                ScanProgress(
+                                    scannedCount = count,
+                                    totalCount = total,
+                                    currentFileName = fileName,
+                                    isCompleted = false
+                                )
+                            )
+                        }
                         continue
                     }
-                }
 
-                val fileName = c.getString(nameCol) ?: file.name
+                    var title = (if (titleCol != -1) c.getString(titleCol) else null) ?: ""
+                    var artist = (if (artistCol != -1) c.getString(artistCol) else null) ?: ""
+                    val rawAlbum = (if (albumCol != -1) c.getString(albumCol) else null) ?: ""
+                    val album = if (rawAlbum.isBlank() || rawAlbum.equals("<unknown>", ignoreCase = true)) {
+                        "Unknown Album"
+                    } else {
+                        rawAlbum
+                    }
+                    val albumId = if (albumIdCol != -1) c.getLong(albumIdCol) else 0L
+                    val duration = if (durationCol != -1) c.getLong(durationCol).coerceAtLeast(0L) else 0L
+                    var year = if (yearCol != -1) c.getInt(yearCol) else 0
+                    val dateAddedSec = if (dateAddedCol != -1) c.getLong(dateAddedCol) else 0L
+                    val dateAddedMs = if (dateAddedSec > 0L) dateAddedSec * 1000L else System.currentTimeMillis()
 
-                if (existingPaths.isNotEmpty() && path in existingPaths) {
+                    // Fallback clean parsing if title/artist are missing or unknown
+                    if (title.isBlank() || title.equals("<unknown>", ignoreCase = true)) {
+                        val parsed = parseFilenameFallback(fileName)
+                        title = parsed.first
+                        if (artist.isBlank() || artist.equals("<unknown>", ignoreCase = true)) {
+                            artist = parsed.second
+                        }
+                    }
+                    if (artist.isBlank() || artist.equals("<unknown>", ignoreCase = true)) {
+                        artist = "Unknown Artist"
+                    }
+
+                    // Audio URI
+                    val contentUri = ContentUris.withAppendedId(collection, id)
+
+                    // Album Art URI (only when albumId is valid > 0)
+                    val hasEmbeddedCover = albumId > 0L
+                    val artworkUriString = if (hasEmbeddedCover) {
+                        ContentUris.withAppendedId(
+                            Uri.parse("content://media/external/audio/albumart"),
+                            albumId
+                        ).toString()
+                    } else {
+                        null
+                    }
+
+                    // Deep tag extraction via MediaMetadataRetriever
+                    var rawGenre: String? = null
+                    var bitrateKbps = 0
+
+                    try {
+                        mmr.setDataSource(context, contentUri)
+                        rawGenre = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
+
+                        val rawBps = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull()
+                        if (rawBps != null && rawBps > 0) {
+                            bitrateKbps = rawBps / 1000
+                        }
+
+                        if (year <= 0) {
+                            val yearStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)
+                                ?: mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)
+                            year = parseYear(yearStr)
+                        }
+                    } catch (_: Exception) {
+                        // Ignore unreadable audio header
+                    }
+
+                    // Parse extra ID3 tags (TBPM, TXXX:TEMPO, TXXX:SUBGENRE, TXXX:PARENT_GENRE) if available
+                    val extraTags = parseExtraAudioTags(contentUri, file)
+
+                    // Resolve Genre Hierarchy
+                    val genreSource = extraTags.genre ?: rawGenre
+                    val (resolvedParent, resolvedGenre, resolvedSub) = GenreTaxonomy.resolveHierarchy(genreSource)
+
+                    val finalParentGenre = extraTags.parentGenre ?: resolvedParent
+                    val finalGenre = resolvedGenre
+                    val finalSubGenre = extraTags.subGenre ?: resolvedSub
+                    val finalTempo = extraTags.tempo
+                    val decade = GenreTaxonomy.computeDecade(if (year > 0) year else null)
+                    val hasSidecarLrc = try {
+                        val parentDir = file.parentFile
+                        parentDir != null && (
+                            File(parentDir, "${file.nameWithoutExtension}.lrc").isFile ||
+                                File(parentDir, "${file.nameWithoutExtension}.LRC").isFile
+                            )
+                    } catch (_: Exception) {
+                        false
+                    }
+
+                    val track = TrackEntity(
+                        mediaStoreId = id,
+                        filePath = path,
+                        contentUriString = contentUri.toString(),
+                        fileName = fileName,
+                        title = title.trim(),
+                        artist = artist.trim(),
+                        album = album.trim(),
+                        albumId = albumId,
+                        releaseYear = if (year > 0) year else null,
+                        decade = decade,
+                        parentGenre = finalParentGenre,
+                        genre = finalGenre?.trim(),
+                        subGenre = finalSubGenre?.trim(),
+                        tempo = finalTempo,
+                        durationMs = duration,
+                        bitrate = bitrateKbps,
+                        hasCover = hasEmbeddedCover,
+                        coverUriString = artworkUriString,
+                        hasLyrics = extraTags.hasLyrics || hasSidecarLrc,
+                        dateAdded = dateAddedMs
+                    )
+
+                    tracksToInsert.add(track)
                     count++
+
+                    // Batch dispatch to Room
+                    if (tracksToInsert.size >= 250) {
+                        onBatchReady?.invoke(tracksToInsert.toList())
+                        tracksToInsert.clear()
+                    }
+
                     if (count % 50 == 0 || count == total) {
                         emit(
                             ScanProgress(
@@ -157,132 +295,23 @@ class LocalAudioScanner(val context: Context) {
                             )
                         )
                     }
-                    continue
-                }
-
-                var title = c.getString(titleCol) ?: ""
-                var artist = c.getString(artistCol) ?: ""
-                val album = c.getString(albumCol) ?: "Unknown Album"
-                val albumId = c.getLong(albumIdCol)
-                val duration = c.getLong(durationCol)
-                var year = if (yearCol != -1) c.getInt(yearCol) else 0
-
-                // Fallback clean parsing if title/artist are missing or unknown
-                if (title.isBlank() || title.equals("<unknown>", ignoreCase = true)) {
-                    val parsed = parseFilenameFallback(fileName)
-                    title = parsed.first
-                    if (artist.isBlank() || artist.equals("<unknown>", ignoreCase = true)) {
-                        artist = parsed.second
-                    }
-                }
-                if (artist.isBlank() || artist.equals("<unknown>", ignoreCase = true)) {
-                    artist = "Unknown Artist"
-                }
-
-                // Audio URI
-                val contentUri = ContentUris.withAppendedId(collection, id)
-
-                // Album Art URI
-                val artworkUri = ContentUris.withAppendedId(
-                    Uri.parse("content://media/external/audio/albumart"),
-                    albumId
-                )
-
-                // Deep tag extraction via MediaMetadataRetriever
-                var rawGenre: String? = null
-                var bitrateKbps = 0
-                val hasEmbeddedCover = albumId > 0
-
-                try {
-                    mmr.setDataSource(context, contentUri)
-                    rawGenre = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
-
-                    val rawBps = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull()
-                    if (rawBps != null && rawBps > 0) {
-                        bitrateKbps = rawBps / 1000
-                    }
-
-                    if (year <= 0) {
-                        val yearStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)
-                            ?: mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)
-                        year = parseYear(yearStr)
-                    }
-                } catch (_: Exception) {
-                    // Ignore unreadable audio header
-                }
-
-                // Parse extra ID3 tags (TBPM, TXXX:TEMPO, TXXX:SUBGENRE, TXXX:PARENT_GENRE) if available
-                val extraTags = parseExtraAudioTags(contentUri, file)
-
-                // Resolve Genre Hierarchy
-                val genreSource = extraTags.genre ?: rawGenre
-                val (resolvedParent, resolvedGenre, resolvedSub) = GenreTaxonomy.resolveHierarchy(genreSource)
-
-                val finalParentGenre = extraTags.parentGenre ?: resolvedParent
-                val finalGenre = resolvedGenre
-                val finalSubGenre = extraTags.subGenre ?: resolvedSub
-                val finalTempo = extraTags.tempo
-                val decade = GenreTaxonomy.computeDecade(if (year > 0) year else null)
-                val hasSidecarLrc = try {
-                    val parentDir = file.parentFile
-                    parentDir != null && File(parentDir, "${file.nameWithoutExtension}.lrc").isFile
-                } catch (_: Exception) {
-                    false
-                }
-
-                val track = TrackEntity(
-                    mediaStoreId = id,
-                    filePath = path,
-                    contentUriString = contentUri.toString(),
-                    fileName = fileName,
-                    title = title.trim(),
-                    artist = artist.trim(),
-                    album = album.trim(),
-                    albumId = albumId,
-                    releaseYear = if (year > 0) year else null,
-                    decade = decade,
-                    parentGenre = finalParentGenre,
-                    genre = finalGenre?.trim(),
-                    subGenre = finalSubGenre?.trim(),
-                    tempo = finalTempo,
-                    durationMs = duration,
-                    bitrate = bitrateKbps,
-                    hasCover = hasEmbeddedCover,
-                    coverUriString = artworkUri.toString(),
-                    hasLyrics = extraTags.hasLyrics || hasSidecarLrc
-                )
-
-                tracksToInsert.add(track)
-                count++
-
-                // Batch dispatch to Room
-                if (tracksToInsert.size >= 250) {
-                    onBatchReady?.invoke(tracksToInsert.toList())
-                    tracksToInsert.clear()
-                }
-
-                if (count % 50 == 0 || count == total) {
-                    emit(
-                        ScanProgress(
-                            scannedCount = count,
-                            totalCount = total,
-                            currentFileName = fileName,
-                            isCompleted = false
-                        )
-                    )
                 }
             }
-        }
 
-        // Flush remaining tracks
-        if (tracksToInsert.isNotEmpty()) {
-            onBatchReady?.invoke(tracksToInsert.toList())
-            tracksToInsert.clear()
-        }
+            // Flush remaining tracks
+            if (tracksToInsert.isNotEmpty()) {
+                onBatchReady?.invoke(tracksToInsert.toList())
+                tracksToInsert.clear()
+            }
 
-        try {
-            mmr.release()
-        } catch (_: Exception) {}
+            if (cursor != null && allSeenPaths != null) {
+                onScanSeenPaths?.invoke(allSeenPaths)
+            }
+        } finally {
+            try {
+                mmr.release()
+            } catch (_: Exception) {}
+        }
 
         emit(
             ScanProgress(
@@ -463,16 +492,21 @@ class LocalAudioScanner(val context: Context) {
                 val payload = ByteArray(frameSize)
                 if (!readFully(fis, payload, frameSize)) break
 
+                // ID3v2.4 Data Length Indicator flag (frameHeader[9] bit 0): skip 4-byte length prefix
+                val hasDli = majorVersion >= 4 && ((frameHeader[9].toInt() and 0x01) != 0) && frameSize > 4
+                val pOffset = if (hasDli) 4 else 0
+                val pLen = frameSize - pOffset
+
                 when (frameId) {
                     "TBPM" -> {
-                        val text = readId3StringStatic(payload, 0, frameSize)
+                        val text = readId3StringStatic(payload, pOffset, pLen)
                         val bpm = RE_TBPM_NUMBER.find(text)?.groupValues?.get(1)?.toDoubleOrNull()
                         if (bpm != null && bpm.isFinite() && bpm > 0.0 && bpm < 300.0) {
                             parsedBpm = bpm
                         }
                     }
                     "TXXX" -> {
-                        val pair = readTxxxFrameStatic(payload, 0, frameSize)
+                        val pair = readTxxxFrameStatic(payload, pOffset, pLen)
                         if (pair != null) {
                             val (desc, value) = pair
                             when (desc.uppercase()) {
@@ -485,11 +519,11 @@ class LocalAudioScanner(val context: Context) {
                     }
                     "TCON" -> {
                         if (genre == null) {
-                            genre = GenreTaxonomy.cleanGenre(readId3StringStatic(payload, 0, frameSize))
+                            genre = GenreTaxonomy.cleanGenre(readId3StringStatic(payload, pOffset, pLen))
                         }
                     }
                     "USLT" -> {
-                        if (!hasLyrics && hasUsltTextStatic(payload, 0, frameSize)) {
+                        if (!hasLyrics && hasUsltTextStatic(payload, pOffset, pLen)) {
                             hasLyrics = true
                         }
                     }

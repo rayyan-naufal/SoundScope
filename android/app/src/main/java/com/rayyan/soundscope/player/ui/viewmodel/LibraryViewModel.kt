@@ -18,6 +18,7 @@ import android.net.Uri
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -57,13 +58,21 @@ data class ArtistGroup(
     val coverUri: String?,
     val albumCount: Int,
     val tracks: List<TrackEntity>,
-    val totalPlays: Int
+    val totalPlays: Int,
+    val coverUris: List<String> = LibraryViewModel.extractCollageCovers(tracks)
 )
 
 data class FolderGroup(
     val folderPath: String,
     val folderName: String,
-    val tracks: List<TrackEntity>
+    val tracks: List<TrackEntity>,
+    val coverUri: String? = tracks.firstNotNullOfOrNull { it.coverUriString?.takeIf(String::isNotBlank) }
+)
+
+data class CategoryBucket(
+    val name: String,
+    val trackCount: Int,
+    val coverUri: String?
 )
 
 data class PlayerFilterOptions(
@@ -91,7 +100,8 @@ data class SmartMix(
     val category: String, // "style", "mood", "decade"
     val color1: Long,
     val color2: Long,
-    val tracks: List<TrackEntity>
+    val tracks: List<TrackEntity>,
+    val coverUris: List<String> = LibraryViewModel.extractCollageCovers(tracks)
 )
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -162,14 +172,26 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         .debounce(150)
         .map { trackList ->
             trackList
-                .groupBy { it.album.ifBlank { "Unknown Album" }.lowercase() }
+                .groupBy { t ->
+                    if (t.albumId > 0L) "id:${t.albumId}"
+                    else "name:${t.album.ifBlank { "Unknown Album" }.lowercase()}"
+                }
                 .values
                 .map { group ->
                     val sortedTracks = group.sortedBy { it.title.lowercase() }
                     val first = sortedTracks.first()
+                    val distinctArtists = sortedTracks
+                        .map { primaryArtistForTrack(it) }
+                        .filter { it != "Unknown Artist" }
+                        .distinctBy { it.lowercase() }
+                    val albumArtist = when {
+                        distinctArtists.size > 1 -> "Various Artists"
+                        distinctArtists.size == 1 -> distinctArtists.first()
+                        else -> first.artist.ifBlank { "Unknown Artist" }
+                    }
                     AlbumGroup(
                         album = first.album.ifBlank { "Unknown Album" },
-                        artist = first.artist.ifBlank { "Unknown Artist" },
+                        artist = albumArtist,
                         albumId = first.albumId,
                         coverUri = sortedTracks.firstNotNullOfOrNull { it.coverUriString?.takeIf(String::isNotBlank) },
                         year = sortedTracks.firstNotNullOfOrNull { it.releaseYear },
@@ -191,12 +213,14 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     val sortedTracks = group.sortedBy { it.title.lowercase() }
                     val first = sortedTracks.first()
                     val distinctAlbums = sortedTracks.map { it.album.ifBlank { "Unknown Album" }.lowercase() }.distinct().size
+                    val covers = extractCollageCovers(sortedTracks)
                     ArtistGroup(
                         artist = first.artist.ifBlank { "Unknown Artist" },
-                        coverUri = sortedTracks.firstNotNullOfOrNull { it.coverUriString?.takeIf(String::isNotBlank) },
+                        coverUri = covers.firstOrNull(),
                         albumCount = distinctAlbums,
                         tracks = sortedTracks,
-                        totalPlays = sortedTracks.sumOf { it.playCount }
+                        totalPlays = sortedTracks.sumOf { it.playCount },
+                        coverUris = covers
                     )
                 }
                 .sortedBy { it.artist.lowercase() }
@@ -205,7 +229,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val topArtists: StateFlow<List<ArtistGroup>> = artists
-        .debounce(150)
         .map { artistList ->
             artistList
                 .sortedWith(
@@ -222,13 +245,18 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         .debounce(150)
         .map { trackList ->
             trackList
-                .groupBy { File(it.filePath).parent ?: "Unknown" }
+                .groupBy { t ->
+                    t.filePath.takeIf(String::isNotBlank)?.let { File(it).parent }?.takeIf(String::isNotBlank)
+                        ?: "Unknown"
+                }
                 .map { (path, group) ->
                     val name = File(path).name.ifBlank { path }
+                    val sorted = group.sortedBy { it.title.lowercase() }
                     FolderGroup(
                         folderPath = path,
                         folderName = name,
-                        tracks = group.sortedBy { it.title.lowercase() }
+                        tracks = sorted,
+                        coverUri = sorted.firstNotNullOfOrNull { it.coverUriString?.takeIf(String::isNotBlank) }
                     )
                 }
                 .sortedBy { it.folderName.lowercase() }
@@ -236,11 +264,47 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
-    // Taxonomy values for HomeScreen
+    // Taxonomy values & summary buckets for HomeScreen / Browse
     val distinctParentGenres: StateFlow<List<String>> = repository.getDistinctParentGenresFlow()
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val distinctDecades: StateFlow<List<String>> = repository.getDistinctDecadesFlow()
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val parentGenreBuckets: StateFlow<List<CategoryBucket>> = allTracks
+        .debounce(150)
+        .map { tracks -> computeParentGenreBuckets(tracks) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val decadeBuckets: StateFlow<List<CategoryBucket>> = allTracks
+        .debounce(150)
+        .map { tracks -> computeDecadeBuckets(tracks) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val quickResumeTracks: StateFlow<List<TrackEntity>> = combine(
+        recentlyPlayedTracks,
+        recentlyAddedTracks
+    ) { played, added ->
+        val picked = mutableListOf<TrackEntity>()
+        val seenKeys = HashSet<String>()
+        fun tryAdd(candidates: List<TrackEntity>) {
+            for (t in candidates) {
+                if (picked.size >= 2) break
+                val key = if (t.albumId > 0L) "alb:${t.albumId}" else "trk:${t.id}"
+                if (seenKeys.add(key)) {
+                    picked.add(t)
+                }
+            }
+        }
+        tryAdd(played)
+        if (picked.size < 2) {
+            tryAdd(added)
+        }
+        picked
+    }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     // Smart Mixes (Spotify-like Style, Mood, and Decade mixes generated offline)
@@ -250,11 +314,36 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
-    private val _selectedSmartMix = MutableStateFlow<SmartMix?>(null)
-    val selectedSmartMix: StateFlow<SmartMix?> = _selectedSmartMix.asStateFlow()
+    val styleMixes: StateFlow<List<SmartMix>> = smartMixes
+        .map { list -> list.filter { it.category == "style" } }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val moodMixes: StateFlow<List<SmartMix>> = smartMixes
+        .map { list -> list.filter { it.category == "mood" } }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val decadeMixes: StateFlow<List<SmartMix>> = smartMixes
+        .map { list -> list.filter { it.category == "decade" } }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    private val _selectedSmartMixId = MutableStateFlow<String?>(null)
+    private val _selectedSmartMixSnapshot = MutableStateFlow<SmartMix?>(null)
+
+    val selectedSmartMix: StateFlow<SmartMix?> = combine(
+        _selectedSmartMixId,
+        smartMixes,
+        _selectedSmartMixSnapshot
+    ) { selectedId, liveMixes, snapshot ->
+        if (selectedId == null) null
+        else liveMixes.firstOrNull { it.id == selectedId } ?: snapshot
+    }.stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     fun selectSmartMix(mix: SmartMix?) {
-        _selectedSmartMix.value = mix
+        _selectedSmartMixId.value = mix?.id
+        _selectedSmartMixSnapshot.value = mix
     }
 
     // Radio tuning preferences (persisted via AppPreferences)
@@ -302,10 +391,14 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         FilterCriteria(decade, parent, genre, subGenre, mood, tempo)
     }
 
-    // Combined Cascading Filter Computation (exact match with SoundScope web getPlayerFilterOptions)
+    // Combined Cascading Filter Computation on background dispatcher (exact match with SoundScope web)
+    private val debouncedSearchQuery = searchQuery.debounce { query ->
+        if (query.isBlank()) 0L else 120L
+    }
+
     private val filterResult = combine(
         allTracks,
-        searchQuery,
+        debouncedSearchQuery,
         isLikedOnly,
         taxonomyCriteria
     ) { tracks, query, likedOnly, criteria ->
@@ -320,11 +413,13 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             likedOnly = likedOnly,
             mood = criteria.mood
         )
-    }.stateIn(
-        viewModelScope,
-        SharingStarted.Lazily,
-        Pair(PlayerFilterOptions(), emptyList())
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Lazily,
+            Pair(PlayerFilterOptions(), emptyList())
+        )
 
     // Expose cascading filter options (with dynamic counts)
     val filterOptions: StateFlow<PlayerFilterOptions> = filterResult
@@ -338,7 +433,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         sortOrder
     ) { (_, filtered), sort, order ->
         sortTracks(filtered, sort, order)
-    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     // Expose all tracks sorted for LibraryScreen's Tracks tab
     val allTracksSorted: StateFlow<List<TrackEntity>> = combine(
@@ -347,12 +444,16 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         sortOrder
     ) { list, sort, order ->
         sortTracks(list, sort, order)
-    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     // Total duration of current filtered tracks
     val filteredDurationMs: StateFlow<Long> = tracks.map { trackList ->
         trackList.sumOf { it.durationMs }
-    }.stateIn(viewModelScope, SharingStarted.Lazily, 0L)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Lazily, 0L)
 
     val totalDurationMs = repository.getTotalDurationMsFlow()
         .map { it ?: 0L }
@@ -373,6 +474,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         _scanProgress.value = null
                     }
                 }
+            } catch (e: CancellationException) {
+                _scanProgress.value = null
+                throw e
+            } catch (_: Exception) {
+                _scanProgress.value = null
             } finally {
                 scanJob = null
             }
@@ -494,6 +600,73 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         private const val MOOD_CAP = 40
         private const val DECADE_CAP = 50
         private const val MAX_PER_ARTIST_MIX = 3
+
+        /**
+         * Extracts up to [maxCount] distinct non-blank cover URIs from [tracks],
+         * deduplicating by albumId (when > 0) and URI string for crisp 2x2 collage artwork.
+         */
+        fun extractCollageCovers(tracks: List<TrackEntity>, maxCount: Int = 4): List<String> {
+            if (tracks.isEmpty() || maxCount <= 0) return emptyList()
+            val out = ArrayList<String>(maxCount)
+            val seenAlbums = HashSet<Long>(maxCount)
+            val seenUris = HashSet<String>(maxCount)
+            for (t in tracks) {
+                val uri = t.coverUriString?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                if (t.albumId > 0L && !seenAlbums.add(t.albumId)) continue
+                if (!seenUris.add(uri)) continue
+                out.add(uri)
+                if (out.size >= maxCount) break
+            }
+            return out
+        }
+
+        /** Formats total library duration cleanly for headers (e.g. "366h 35m" or "42m"). */
+        fun formatTotalDuration(durationMs: Long): String {
+            val totalMinutes = (durationMs.coerceAtLeast(0L)) / 60_000L
+            val hours = totalMinutes / 60L
+            val minutes = totalMinutes % 60L
+            return when {
+                hours > 0L && minutes > 0L -> "${hours}h ${minutes}m"
+                hours > 0L -> "${hours}h"
+                else -> "${minutes}m"
+            }
+        }
+
+        fun computeParentGenreBuckets(tracks: List<TrackEntity>): List<CategoryBucket> {
+            if (tracks.isEmpty()) return emptyList()
+            val groups = LinkedHashMap<String, MutableList<TrackEntity>>()
+            for (t in tracks) {
+                val p = t.parentGenre?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                groups.getOrPut(p) { mutableListOf() }.add(t)
+            }
+            return groups.entries
+                .map { (name, list) ->
+                    CategoryBucket(
+                        name = name,
+                        trackCount = list.size,
+                        coverUri = list.firstNotNullOfOrNull { it.coverUriString?.takeIf(String::isNotBlank) }
+                    )
+                }
+                .sortedWith(compareByDescending<CategoryBucket> { it.trackCount }.thenBy { it.name })
+        }
+
+        fun computeDecadeBuckets(tracks: List<TrackEntity>): List<CategoryBucket> {
+            if (tracks.isEmpty()) return emptyList()
+            val groups = LinkedHashMap<String, MutableList<TrackEntity>>()
+            for (t in tracks) {
+                val d = t.decade?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                groups.getOrPut(d) { mutableListOf() }.add(t)
+            }
+            return groups.entries
+                .map { (name, list) ->
+                    CategoryBucket(
+                        name = name,
+                        trackCount = list.size,
+                        coverUri = list.firstNotNullOfOrNull { it.coverUriString?.takeIf(String::isNotBlank) }
+                    )
+                }
+                .sortedByDescending { it.name }
+        }
 
         internal fun primaryArtistForTrack(t: TrackEntity): String {
             val clean = t.artist.trim()
@@ -1529,11 +1702,14 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     // --- Metadata & Likes Sync Actions ---
     fun importMetadata(uri: Uri) {
+        if (_isSyncing.value) return
         viewModelScope.launch {
             _isSyncing.value = true
             try {
                 val res = repository.importMetadataFromUri(uri)
                 _syncResult.value = res
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _syncResult.value = MetadataSyncManager.SyncResult(
                     isSuccess = false,
@@ -1548,20 +1724,32 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     fun exportLikes(outputStream: OutputStream, onComplete: ((Int) -> Unit)? = null) {
         viewModelScope.launch {
             try {
-                val count = repository.exportLikesToStream(outputStream)
+                val count = outputStream.use { stream ->
+                    repository.exportLikesToStream(stream)
+                }
                 onComplete?.invoke(count)
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 onComplete?.invoke(0)
             }
         }
     }
 
     fun importLikes(inputStream: InputStream) {
+        if (_isSyncing.value) {
+            try { inputStream.close() } catch (_: Exception) {}
+            return
+        }
         viewModelScope.launch {
             _isSyncing.value = true
             try {
-                val res = repository.importLikesFromStream(inputStream)
+                val res = inputStream.use { stream ->
+                    repository.importLikesFromStream(stream)
+                }
                 _syncResult.value = res
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _syncResult.value = MetadataSyncManager.SyncResult(
                     isSuccess = false,

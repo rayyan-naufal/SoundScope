@@ -183,4 +183,25 @@ class LrcParserAndLyricsClientTest {
         assertEquals(-30_000, PlayerViewModel.resolveEffectiveOffsetMs(-20_000, -20_000))
         assertEquals(30_000, PlayerViewModel.resolveEffectiveOffsetMs(20_000, 20_000))
     }
+
+    @Test
+    fun lrcParser_stripsEnhancedInlineWordTimestampsAndComputesEffectiveLines() {
+        val enhanced = "[00:10.00]<00:10.00>Hello <00:10.45>world <00:10.90>again\n[00:15.50]Plain <tag> kept"
+        val parsed = LrcParser.parse(enhanced)
+        assertTrue(parsed.synced)
+        assertEquals(2, parsed.baseLines.size)
+        assertEquals("Hello world again", parsed.baseLines[0].text)
+        assertEquals("Plain <tag> kept", parsed.baseLines[1].text)
+
+        val result = com.rayyan.soundscope.player.data.lyrics.OnlineLyricsResult(
+            provider = LyricsProvider.LRCLIB,
+            hasLyrics = true,
+            synced = true,
+            baseLines = parsed.baseLines,
+            plain = parsed.plain
+        )
+        val shifted = PlayerViewModel.computeEffectiveLines(result, 500)
+        assertEquals(10_500L, shifted[0].timeMs)
+        assertEquals(16_000L, shifted[1].timeMs)
+    }
 }

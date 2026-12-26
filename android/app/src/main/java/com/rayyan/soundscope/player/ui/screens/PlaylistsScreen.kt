@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,28 +21,35 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,21 +61,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rayyan.soundscope.player.data.local.entity.PlaylistEntity
 import com.rayyan.soundscope.player.data.local.entity.TrackEntity
 import com.rayyan.soundscope.player.player.PlayerState
+import com.rayyan.soundscope.player.ui.components.CollageArtwork
 import com.rayyan.soundscope.player.ui.components.TrackRowItem
 import com.rayyan.soundscope.player.ui.i18n.appStrings
+import com.rayyan.soundscope.player.ui.theme.TabularMonoStyle
 import com.rayyan.soundscope.player.ui.theme.soundScopeColors
 import com.rayyan.soundscope.player.ui.viewmodel.LibraryViewModel
 import com.rayyan.soundscope.player.ui.viewmodel.PlayerViewModel
+import com.rayyan.soundscope.player.ui.viewmodel.PlaylistSummary
 import com.rayyan.soundscope.player.ui.viewmodel.PlaylistViewModel
 import com.rayyan.soundscope.player.ui.viewmodel.SmartMix
 
@@ -85,8 +97,10 @@ fun PlaylistsScreen(
     val context = LocalContext.current
 
     val playlists by playlistViewModel.playlists.collectAsState()
+    val playlistSummaries by playlistViewModel.playlistSummaries.collectAsState()
     val selectedPlaylistId by playlistViewModel.selectedPlaylistId.collectAsState()
     val currentTracks by playlistViewModel.currentPlaylistTracks.collectAsState()
+    val currentPlaylistCoverUris by playlistViewModel.currentPlaylistCoverUris.collectAsState()
     val smartMixes by libraryViewModel.smartMixes.collectAsState()
     val selectedSmartMix by libraryViewModel.selectedSmartMix.collectAsState()
     val playerState by playerViewModel.playerState.collectAsState()
@@ -94,8 +108,6 @@ fun PlaylistsScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var playlistToRename by remember { mutableStateOf<PlaylistEntity?>(null) }
     var activeCategory by remember { mutableStateOf("all") } // "all", "style", "mood", "decade", "custom"
-
-    val onPrimaryColor = if (colors.isLight) Color.White else Color(0xFF101114)
 
     // Intercept back button when inspecting a specific playlist or smart mix
     BackHandler(enabled = selectedPlaylistId != null || selectedSmartMix != null) {
@@ -139,13 +151,20 @@ fun PlaylistsScreen(
 
     if (selectedSmartMix != null) {
         val mix = selectedSmartMix!!
+        val mixCovers = remember(mix.id, mix.coverUris) {
+            mix.coverUris.ifEmpty {
+                mix.tracks.mapNotNull { it.coverUriString?.takeIf(String::isNotBlank) }.distinct().take(4)
+            }
+        }
         PlaylistDetailView(
             playlist = PlaylistEntity(
                 id = -1L,
                 name = mix.name,
-                description = "${mix.badge} • ${mix.subtitle}"
+                description = "${mix.badge} · ${mix.subtitle}"
             ),
             tracks = mix.tracks,
+            coverUris = mixCovers,
+            accentColor = Color(mix.color1),
             playerState = playerState,
             isSmartMix = true,
             onBack = { libraryViewModel.selectSmartMix(null) },
@@ -189,11 +208,17 @@ fun PlaylistsScreen(
             modifier = modifier
         )
     } else if (selectedPlaylistId != null) {
-        // --- Custom Playlist Detail View ---
         val selectedPlaylist = playlists.find { it.id == selectedPlaylistId }
+        val derivedCovers = remember(currentPlaylistCoverUris, currentTracks) {
+            currentPlaylistCoverUris.ifEmpty {
+                currentTracks.mapNotNull { it.coverUriString?.takeIf(String::isNotBlank) }.distinct().take(4)
+            }
+        }
         PlaylistDetailView(
             playlist = selectedPlaylist,
             tracks = currentTracks,
+            coverUris = derivedCovers,
+            accentColor = colors.primary,
             playerState = playerState,
             isSmartMix = false,
             onBack = { playlistViewModel.selectPlaylist(null) },
@@ -233,43 +258,80 @@ fun PlaylistsScreen(
             modifier = modifier
         )
     } else {
-        // --- Smart Mixes & Playlists Catalog View ---
-        val filteredSmartMixes = when (activeCategory) {
-            "all" -> smartMixes
-            "style" -> smartMixes.filter { it.category == "style" }
-            "mood" -> smartMixes.filter { it.category == "mood" }
-            "decade" -> smartMixes.filter { it.category == "decade" }
-            else -> emptyList()
+        // --- Smart Mixes & Personal Playlists Catalog View ---
+        val filteredSmartMixes = remember(smartMixes, activeCategory) {
+            when (activeCategory) {
+                "all" -> smartMixes
+                "style" -> smartMixes.filter { it.category == "style" }
+                "mood" -> smartMixes.filter { it.category == "mood" }
+                "decade" -> smartMixes.filter { it.category == "decade" }
+                else -> emptyList()
+            }
         }
         val showCustomPlaylists = activeCategory == "all" || activeCategory == "custom"
+
+        // Fallback mapping if playlistSummaries hasn't emitted yet while playlists has items
+        val displaySummaries = remember(playlistSummaries, playlists) {
+            if (playlistSummaries.isNotEmpty()) {
+                playlistSummaries
+            } else {
+                playlists.map { PlaylistSummary(it, 0, 0L, emptyList()) }
+            }
+        }
 
         Column(
             modifier = modifier
                 .fillMaxSize()
                 .background(colors.background)
         ) {
+            // Editorial Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = strings.playlistsTitle,
-                        color = colors.textPrimary,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = colors.textPrimary
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "${smartMixes.size} ${strings.smartMixes} • ${playlists.size} ${strings.catPersonal}",
-                        color = colors.textSecondary,
-                        fontSize = 11.sp
+                        text = "${smartMixes.size} ${strings.smartMixes} · ${playlists.size} ${strings.personal}",
+                        style = TabularMonoStyle.copy(fontSize = 12.sp),
+                        color = colors.textTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IconButton(
+                        onClick = { showCreateDialog = true },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(colors.primaryDim),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = strings.createPlaylist,
+                                tint = colors.primary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+
                     IconButton(
                         onClick = onOpenSettings,
                         modifier = Modifier.size(44.dp)
@@ -281,30 +343,10 @@ fun PlaylistsScreen(
                             modifier = Modifier.size(22.dp)
                         )
                     }
-
-                    IconButton(
-                        onClick = { showCreateDialog = true },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(colors.primary),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = strings.createPlaylist,
-                                tint = onPrimaryColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
                 }
             }
 
-            // Filter Pills Row
+            // Borderless Category Filter Pills
             val filterTabs = listOf(
                 Pair("all", strings.catAll),
                 Pair("style", strings.catStyle),
@@ -325,27 +367,23 @@ fun PlaylistsScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(20.dp))
                             .background(if (isSelected) colors.primary else colors.surfaceElevated)
-                            .border(
-                                1.dp,
-                                if (isSelected) colors.primary else colors.border,
-                                RoundedCornerShape(20.dp)
-                            )
                             .clickable { activeCategory = key }
-                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                            .padding(horizontal = 15.dp, vertical = 8.dp)
                     ) {
                         Text(
                             text = label,
-                            color = if (isSelected) onPrimaryColor else colors.textPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (isSelected) colors.onPrimary else colors.textSecondary
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            if (filteredSmartMixes.isEmpty() && (!showCustomPlaylists || playlists.isEmpty())) {
+            if (filteredSmartMixes.isEmpty() && (!showCustomPlaylists || displaySummaries.isEmpty())) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -357,32 +395,96 @@ fun PlaylistsScreen(
                             imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                             contentDescription = null,
                             tint = colors.textTertiary,
-                            modifier = Modifier.size(54.dp)
+                            modifier = Modifier.size(48.dp)
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = strings.noPlaylistsYet,
-                            color = colors.textPrimary,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.textPrimary
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = strings.playlistDescHint,
-                            color = colors.textSecondary,
-                            fontSize = 12.sp
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textTertiary,
+                            textAlign = TextAlign.Center
                         )
+                        Spacer(modifier = Modifier.height(18.dp))
+                        Row(
+                            modifier = Modifier
+                                .height(38.dp)
+                                .clip(RoundedCornerShape(19.dp))
+                                .background(colors.primaryDim)
+                                .clickable { showCreateDialog = true }
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = strings.newPlaylist,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.primary
+                            )
+                        }
                     }
                 }
             } else {
-                LazyColumn(
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 32.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
+                    // Personal Playlists Section (sleek borderless rows with 2x2 CollageArtwork)
+                    if (showCustomPlaylists && displaySummaries.isNotEmpty()) {
+                        if (activeCategory == "all" && filteredSmartMixes.isNotEmpty()) {
+                            item(key = "personal_header", span = { GridItemSpan(2) }) {
+                                Text(
+                                    text = strings.personal.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textTertiary,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                        }
+
+                        items(
+                            items = displaySummaries,
+                            key = { "custom_${it.playlist.id}" },
+                            span = { GridItemSpan(2) }
+                        ) { summary ->
+                            PersonalPlaylistRowItem(
+                                summary = summary,
+                                onClick = { playlistViewModel.selectPlaylist(summary.playlist.id) },
+                                onRename = { playlistToRename = summary.playlist },
+                                onDelete = { playlistViewModel.deletePlaylist(summary.playlist.id) }
+                            )
+                        }
+                    }
+
+                    // Smart Mixes 2-Column Visual Grid (2x2 CollageArtwork)
                     if (filteredSmartMixes.isNotEmpty()) {
+                        if (activeCategory == "all" && displaySummaries.isNotEmpty()) {
+                            item(key = "smart_mixes_header", span = { GridItemSpan(2) }) {
+                                Text(
+                                    text = strings.smartMixes.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textTertiary,
+                                    modifier = Modifier.padding(top = 8.dp)
+                                )
+                            }
+                        }
+
                         items(filteredSmartMixes, key = { it.id }) { mix ->
-                            SmartMixRowItem(
+                            SmartMixGridCard(
                                 mix = mix,
                                 onClick = { libraryViewModel.selectSmartMix(mix) },
                                 onQuickPlay = {
@@ -393,17 +495,6 @@ fun PlaylistsScreen(
                             )
                         }
                     }
-
-                    if (showCustomPlaylists && playlists.isNotEmpty()) {
-                        items(playlists, key = { "custom_${it.id}" }) { playlist ->
-                            PlaylistRowItem(
-                                playlist = playlist,
-                                onClick = { playlistViewModel.selectPlaylist(playlist.id) },
-                                onRename = { playlistToRename = playlist },
-                                onDelete = { playlistViewModel.deletePlaylist(playlist.id) }
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -411,7 +502,7 @@ fun PlaylistsScreen(
 }
 
 @Composable
-fun SmartMixRowItem(
+private fun SmartMixGridCard(
     mix: SmartMix,
     onClick: () -> Unit,
     onQuickPlay: () -> Unit
@@ -419,157 +510,180 @@ fun SmartMixRowItem(
     val colors = soundScopeColors()
     val strings = appStrings()
 
-    Row(
+    val coverUris = remember(mix.id, mix.coverUris) {
+        mix.coverUris.ifEmpty {
+            mix.tracks.mapNotNull { it.coverUriString?.takeIf(String::isNotBlank) }.distinct().take(4)
+        }
+    }
+
+    val unit = if (mix.tracks.size == 1) strings.trackSingular else strings.tracks.lowercase()
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceElevated)
-            .border(1.dp, colors.border, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(Color(mix.color1), Color(mix.color2))
-                    )
-                ),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .aspectRatio(1f)
         ) {
-            Icon(
-                imageVector = Icons.Default.AutoAwesome,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(22.dp)
+            CollageArtwork(
+                coverUris = coverUris,
+                title = mix.name,
+                accentColor = Color(mix.color1),
+                modifier = Modifier.fillMaxSize(),
+                cornerRadius = 12.dp
             )
-        }
 
-        Spacer(modifier = Modifier.width(14.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            // Quick-play translucent badge
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp)
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xA60A0908))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                    .clickable(onClick = onQuickPlay),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = mix.name,
-                    color = colors.textPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Text(
-                    text = mix.badge,
-                    color = colors.primary,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(colors.primary.copy(alpha = 0.14f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = strings.playAll,
+                    tint = Color.White,
+                    modifier = Modifier.size(19.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(2.dp))
-            val mixCountUnit = if (mix.tracks.size == 1) strings.trackSingular else strings.tracks.lowercase()
-            Text(
-                text = "${mix.tracks.size} $mixCountUnit • ${mix.subtitle}",
-                color = colors.textSecondary,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
 
-        IconButton(onClick = onQuickPlay) {
-            Icon(
-                imageVector = Icons.Default.PlayArrow,
-                contentDescription = strings.playAll,
-                tint = colors.primary,
-                modifier = Modifier.size(24.dp)
-            )
-        }
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = mix.name,
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(modifier = Modifier.height(2.dp))
+
+        Text(
+            text = "${mix.tracks.size} $unit · ${mix.badge}",
+            style = TabularMonoStyle.copy(fontSize = 11.sp),
+            color = colors.textTertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
 @Composable
-fun PlaylistRowItem(
-    playlist: PlaylistEntity,
+private fun PersonalPlaylistRowItem(
+    summary: PlaylistSummary,
     onClick: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
     val colors = soundScopeColors()
     val strings = appStrings()
+    var showMenu by remember { mutableStateOf(false) }
+
+    val playlist = summary.playlist
+    val unit = if (summary.trackCount == 1) strings.trackSingular else strings.tracks.lowercase()
+    val subtitle = remember(summary.trackCount, playlist.description, unit) {
+        val countPart = "${summary.trackCount} $unit"
+        if (playlist.description.isNotBlank()) "$countPart · ${playlist.description}" else countPart
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 68.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceElevated)
-            .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+            .background(colors.surface)
             .clickable(onClick = onClick)
-            .padding(14.dp),
+            .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.surface),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(24.dp)
-            )
-        }
+        CollageArtwork(
+            coverUris = summary.coverUris,
+            title = playlist.name,
+            accentColor = colors.primary,
+            modifier = Modifier.size(54.dp),
+            cornerRadius = 10.dp
+        )
 
         Spacer(modifier = Modifier.width(14.dp))
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = playlist.name,
+                style = MaterialTheme.typography.titleMedium,
                 color = colors.textPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (playlist.description.isNotBlank()) {
-                Text(
-                    text = playlist.description,
-                    color = colors.textSecondary,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = TabularMonoStyle.copy(fontSize = 11.5.sp),
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Box {
+            IconButton(
+                onClick = { showMenu = true },
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = null,
+                    tint = colors.textTertiary,
+                    modifier = Modifier.size(19.dp)
                 )
             }
-        }
 
-        IconButton(onClick = onRename, modifier = Modifier.size(40.dp)) {
-            Icon(
-                imageVector = Icons.Default.Edit,
-                contentDescription = strings.renamePlaylist,
-                tint = colors.textSecondary,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-
-        IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
-            Icon(
-                imageVector = Icons.Default.Delete,
-                contentDescription = strings.deletePlaylist,
-                tint = colors.textTertiary,
-                modifier = Modifier.size(18.dp)
-            )
+            DropdownMenu(
+                expanded = showMenu,
+                onDismissRequest = { showMenu = false },
+                modifier = Modifier.background(colors.surfaceElevated)
+            ) {
+                DropdownMenuItem(
+                    text = { Text(strings.rename, color = colors.textPrimary, fontSize = 13.5.sp) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    onClick = {
+                        showMenu = false
+                        onRename()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(strings.delete, color = colors.danger, fontSize = 13.5.sp) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = null,
+                            tint = colors.danger,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    onClick = {
+                        showMenu = false
+                        onDelete()
+                    }
+                )
+            }
         }
     }
 }
@@ -578,6 +692,8 @@ fun PlaylistRowItem(
 fun PlaylistDetailView(
     playlist: PlaylistEntity?,
     tracks: List<TrackEntity>,
+    coverUris: List<String> = emptyList(),
+    accentColor: Color = soundScopeColors().primary,
     playerState: PlayerState,
     isSmartMix: Boolean = false,
     onBack: () -> Unit,
@@ -597,170 +713,229 @@ fun PlaylistDetailView(
 ) {
     val colors = soundScopeColors()
     val strings = appStrings()
-    val onPrimaryColor = if (colors.isLight) Color.White else Color(0xFF101114)
 
-    Column(
+    val resolvedCovers = remember(coverUris, tracks) {
+        coverUris.ifEmpty {
+            tracks.mapNotNull { it.coverUriString?.takeIf(String::isNotBlank) }.distinct().take(4)
+        }
+    }
+
+    val statsText = remember(tracks, strings) {
+        val totalSeconds = (tracks.sumOf { it.durationMs } / 1000L).coerceAtLeast(0L)
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val unit = if (tracks.size == 1) strings.trackSingular else strings.tracks.lowercase()
+        if (hours > 0L) "${tracks.size} $unit · ${hours}h ${minutes}m" else "${tracks.size} $unit · ${minutes}m"
+    }
+
+    LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.background)
+            .background(colors.background),
+        contentPadding = PaddingValues(bottom = 32.dp)
     ) {
-        // Back Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = strings.back,
-                    tint = colors.textPrimary
-                )
+        // Minimal Top Bar
+        item(key = "pl_top_bar") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = strings.back,
+                        tint = colors.textPrimary
+                    )
+                }
+
+                if (onRename != null) {
+                    IconButton(onClick = onRename) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = strings.renamePlaylist,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
-            Column(modifier = Modifier.weight(1f)) {
+        }
+
+        // Collage Hero Header
+        item(key = "pl_hero") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                CollageArtwork(
+                    coverUris = resolvedCovers,
+                    title = playlist?.name ?: strings.playlistsTitle,
+                    accentColor = accentColor,
+                    modifier = Modifier.size(172.dp),
+                    cornerRadius = 16.dp
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
                 Text(
                     text = playlist?.name ?: strings.playlistsTitle,
+                    style = MaterialTheme.typography.headlineMedium,
                     color = colors.textPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+
                 if (!playlist?.description.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = playlist!!.description,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary,
-                        fontSize = 11.sp,
-                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
-            if (onRename != null) {
-                IconButton(onClick = onRename) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = strings.renamePlaylist,
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
 
-        // Action Toolbar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val trackCountUnit = if (tracks.size == 1) strings.trackSingular else strings.tracks.lowercase()
-            Text(
-                text = "${tracks.size} $trackCountUnit",
-                color = colors.textSecondary,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(end = 4.dp)
-            )
+                Spacer(modifier = Modifier.height(4.dp))
 
-            Button(
-                onClick = onPlayAll,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.primary,
-                    contentColor = onPrimaryColor
-                ),
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.height(34.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.size(4.dp))
-                Text(strings.playAll, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-
-            OutlinedButton(
-                onClick = onShuffleAll,
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.height(34.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Shuffle,
-                    contentDescription = null,
-                    tint = colors.textPrimary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.size(4.dp))
-                Text(strings.shuffle, color = colors.textPrimary, fontSize = 12.sp)
-            }
-
-            if (isSmartMix && onSaveAsPlaylist != null) {
-                OutlinedButton(
-                    onClick = onSaveAsPlaylist,
-                    enabled = tracks.isNotEmpty(),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.height(34.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.BookmarkAdd,
-                        contentDescription = null,
-                        tint = colors.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.size(4.dp))
-                    Text(
-                        text = strings.saveAsPlaylist,
-                        color = colors.primary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
-
-        // Tracks List
-        if (tracks.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
                 Text(
-                    text = strings.noTracksInPlaylist,
-                    color = colors.textSecondary,
-                    fontSize = 14.sp
+                    text = statsText,
+                    style = TabularMonoStyle.copy(fontSize = 11.5.sp),
+                    color = colors.textTertiary
                 )
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Play & Shuffle Action Pills
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .clip(RoundedCornerShape(21.dp))
+                            .background(colors.primary)
+                            .clickable(enabled = tracks.isNotEmpty(), onClick = onPlayAll),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = colors.onPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.playAll,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.onPrimary
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .clip(RoundedCornerShape(21.dp))
+                            .background(colors.surfaceElevated)
+                            .clickable(enabled = tracks.isNotEmpty(), onClick = onShuffleAll),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Shuffle,
+                            contentDescription = null,
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.shuffle,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.textPrimary
+                        )
+                    }
+                }
+
+                if (isSmartMix && onSaveAsPlaylist != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(colors.primaryDim)
+                            .clickable(enabled = tracks.isNotEmpty(), onClick = onSaveAsPlaylist)
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.BookmarkAdd,
+                            contentDescription = null,
+                            tint = colors.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = strings.saveAsPlaylist,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.primary
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+            }
+        }
+
+        // Tracks List or Empty State
+        if (tracks.isEmpty()) {
+            item(key = "pl_empty") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 48.dp, horizontal = 32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = strings.noTracksInPlaylist,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textTertiary,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 20.dp)
-            ) {
-                itemsIndexed(tracks, key = { idx, t -> "${t.id}_$idx" }) { index, track ->
-                    val isCurrent = playerState.currentTrack?.id == track.id
-                    TrackRowItem(
-                        track = track,
-                        isCurrentTrack = isCurrent,
-                        isPlaying = isCurrent && playerState.isPlaying,
-                        onClick = { onTrackClick(index) },
-                        onLikeToggle = { isLiked -> onLikeToggle(track, isLiked) },
-                        onPlayNext = { onPlayNext(track) },
-                        onAddToQueue = { onAddToQueue(track) },
-                        onAddToPlaylist = { onAddToPlaylist(track) },
-                        onStartRadio = if (onStartRadio != null) { { onStartRadio(track) } } else null,
-                        onTrackInfo = if (onTrackInfo != null) { { onTrackInfo(track) } } else null,
-                        onRemoveFromPlaylist = if (onRemoveFromPlaylist != null) { { onRemoveFromPlaylist(track) } } else null
-                    )
-                }
+            itemsIndexed(tracks, key = { idx, t -> "${t.id}_$idx" }) { index, track ->
+                val isCurrent = playerState.currentTrack?.id == track.id
+                TrackRowItem(
+                    track = track,
+                    isCurrentTrack = isCurrent,
+                    isPlaying = isCurrent && playerState.isPlaying,
+                    onClick = { onTrackClick(index) },
+                    onLikeToggle = { isLiked -> onLikeToggle(track, isLiked) },
+                    onPlayNext = { onPlayNext(track) },
+                    onAddToQueue = { onAddToQueue(track) },
+                    onAddToPlaylist = { onAddToPlaylist(track) },
+                    onStartRadio = if (onStartRadio != null) {
+                        { onStartRadio(track) }
+                    } else null,
+                    onTrackInfo = if (onTrackInfo != null) {
+                        { onTrackInfo(track) }
+                    } else null,
+                    onRemoveFromPlaylist = if (onRemoveFromPlaylist != null) {
+                        { onRemoveFromPlaylist(track) }
+                    } else null
+                )
             }
         }
     }
@@ -777,36 +952,49 @@ fun PlaylistFormDialog(
 ) {
     val colors = soundScopeColors()
     val strings = appStrings()
-    val onPrimaryColor = if (colors.isLight) Color.White else Color(0xFF101114)
 
     var name by remember(initialName) { mutableStateOf(initialName) }
     var desc by remember(initialDescription) { mutableStateOf(initialDescription) }
 
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = colors.primary,
+        unfocusedBorderColor = colors.borderDefault,
+        focusedLabelColor = colors.primary,
+        unfocusedLabelColor = colors.textSecondary,
+        focusedTextColor = colors.textPrimary,
+        unfocusedTextColor = colors.textPrimary,
+        cursorColor = colors.primary
+    )
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = colors.surfaceElevated,
+        shape = RoundedCornerShape(20.dp),
         title = {
             Text(
                 text = title,
-                color = colors.textPrimary,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.headlineSmall,
+                color = colors.textPrimary
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text(strings.playlistNameHint, color = colors.textSecondary) },
+                    label = { Text(strings.playlistNameHint) },
                     singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = desc,
                     onValueChange = { desc = it },
-                    label = { Text(strings.playlistDescHint, color = colors.textSecondary) },
+                    label = { Text(strings.playlistDescHint) },
                     singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -816,11 +1004,12 @@ fun PlaylistFormDialog(
                 onClick = { if (name.isNotBlank()) onConfirm(name.trim(), desc.trim()) },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.primary,
-                    contentColor = onPrimaryColor
+                    contentColor = colors.onPrimary
                 ),
+                shape = RoundedCornerShape(20.dp),
                 enabled = name.isNotBlank()
             ) {
-                Text(confirmLabel, fontWeight = FontWeight.Bold)
+                Text(confirmLabel, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {

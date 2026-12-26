@@ -32,6 +32,7 @@ object LrcParser {
     const val MAX_OFFSET_MS = 30_000
 
     private val RE_LRC_TS = Regex("\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?\\]")
+    private val RE_INLINE_WORD_TS = Regex("<\\d{1,3}:\\d{2}(?:[.:]\\d{1,3})?>")
     private val RE_LRC_META = Regex(
         "^\\s*\\[(ar|ti|al|by|re|ve|length|tool|au|id|total|sign|hash):.*\\]\\s*$",
         RegexOption.IGNORE_CASE
@@ -94,7 +95,7 @@ object LrcParser {
             if (matches.isEmpty()) {
                 continue
             }
-            val textOnly = RE_LRC_TS.replace(rawLine, "").trim()
+            val textOnly = RE_INLINE_WORD_TS.replace(RE_LRC_TS.replace(rawLine, ""), "").trim()
             for (m in matches) {
                 val mins = m.groupValues[1].toLongOrNull() ?: 0L
                 val secs = m.groupValues[2].toLongOrNull() ?: 0L

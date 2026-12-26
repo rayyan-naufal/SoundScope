@@ -72,4 +72,28 @@ data class TrackEntity(
         if (tags.isNullOrBlank()) return emptyList()
         return tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
     }
+
+    /** Uppercase audio container/codec extension (e.g. "FLAC", "MP3", "M4A"), or empty string if unknown. */
+    fun fileExtensionLabel(): String {
+        val source = fileName.ifBlank { filePath }
+        val dot = source.lastIndexOf('.')
+        if (dot <= 0 || dot >= source.lastIndex) return ""
+        val ext = source.substring(dot + 1).trim()
+        return if (ext.length in 2..6 && ext.all { it.isLetterOrDigit() }) ext.uppercase() else ""
+    }
+
+    /** Human-readable bitrate label (e.g. "320 kbps"), or null when unavailable. */
+    fun formattedBitrate(): String? = if (bitrate > 0) "$bitrate kbps" else null
+
+    /** Compact audio spec label for Now Playing & Track Inspector (e.g. "FLAC · 940 kbps" or "320 kbps"). */
+    fun audioSpecBadge(): String? {
+        val ext = fileExtensionLabel()
+        val br = formattedBitrate()
+        return when {
+            ext.isNotEmpty() && br != null -> "$ext · $br"
+            br != null -> br
+            ext.isNotEmpty() -> ext
+            else -> null
+        }
+    }
 }

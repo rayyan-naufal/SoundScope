@@ -79,6 +79,17 @@ class MusicRepository(
     suspend fun getTrackById(trackId: Long): TrackEntity? =
         trackDao.getTrackById(trackId)
 
+    suspend fun getTracksByIds(ids: List<Long>): Map<Long, TrackEntity> = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext emptyMap()
+        val result = HashMap<Long, TrackEntity>(ids.size)
+        ids.distinct().chunked(500).forEach { chunk ->
+            trackDao.getTracksByIds(chunk).forEach { track ->
+                result[track.id] = track
+            }
+        }
+        result
+    }
+
     // --- Taxonomy Observables ---
     fun getDistinctDecadesFlow(): Flow<List<String>> = trackDao.getDistinctDecadesFlow()
 
@@ -140,29 +151,49 @@ class MusicRepository(
         }
         scanner.scanDeviceAudio(
             includedFolders = includedFolders,
-            existingPaths = existingPaths
-        ) { batch ->
-            withContext(Dispatchers.IO) {
-                val toInsert = mutableListOf<TrackEntity>()
-                val toUpdate = mutableListOf<TrackEntity>()
-                for (scanned in batch) {
-                    val existing = trackDao.getTrackByPath(scanned.filePath)
-                    if (existing != null) {
-                        // Use UPDATE (never REPLACE) so ON DELETE CASCADE won't wipe playlists,
-                        // and preserve imported/AI metadata and lyrics settings.
-                        toUpdate.add(mergeScannedWithExisting(scanned, existing))
-                    } else {
-                        toInsert.add(scanned)
+            existingPaths = existingPaths,
+            onBatchReady = { batch ->
+                withContext(Dispatchers.IO) {
+                    val uniqueBatch = batch.distinctBy { it.filePath }
+                    val existingByPath = HashMap<String, TrackEntity>(uniqueBatch.size)
+                    uniqueBatch.map { it.filePath }.chunked(500).forEach { pathChunk ->
+                        trackDao.getTracksByPaths(pathChunk).forEach { existing ->
+                            existingByPath[existing.filePath] = existing
+                        }
+                    }
+
+                    val toInsert = mutableListOf<TrackEntity>()
+                    val toUpdate = mutableListOf<TrackEntity>()
+                    for (scanned in uniqueBatch) {
+                        val existing = existingByPath[scanned.filePath]
+                        if (existing != null) {
+                            // Use UPDATE (never REPLACE) so ON DELETE CASCADE won't wipe playlists,
+                            // and preserve imported/AI metadata and lyrics settings.
+                            toUpdate.add(mergeScannedWithExisting(scanned, existing))
+                        } else {
+                            toInsert.add(scanned)
+                        }
+                    }
+                    if (toUpdate.isNotEmpty()) {
+                        trackDao.updateAll(toUpdate)
+                    }
+                    if (toInsert.isNotEmpty()) {
+                        trackDao.insertAll(toInsert)
                     }
                 }
-                if (toUpdate.isNotEmpty()) {
-                    trackDao.updateAll(toUpdate)
-                }
-                if (toInsert.isNotEmpty()) {
-                    trackDao.insertAll(toInsert)
+            },
+            onScanSeenPaths = { mediaStorePaths ->
+                // Remove ghost tracks whose audio files were deleted from device storage
+                withContext(Dispatchers.IO) {
+                    val staleIds = trackDao.getAllTracks()
+                        .filter { it.filePath.isNotBlank() && it.filePath !in mediaStorePaths }
+                        .map { it.id }
+                    staleIds.chunked(500).forEach { chunk ->
+                        trackDao.deleteByIds(chunk)
+                    }
                 }
             }
-        }.collect { progress ->
+        ).collect { progress ->
             emit(progress)
         }
     }.flowOn(Dispatchers.IO)
@@ -187,6 +218,9 @@ class MusicRepository(
     // --- Playlists Management ---
     fun getAllPlaylistsFlow(): Flow<List<PlaylistEntity>> =
         playlistDao.getAllPlaylistsFlow()
+
+    fun getAllPlaylistsWithTracksFlow(): Flow<List<PlaylistWithTracks>> =
+        playlistDao.getAllPlaylistsWithTracksFlow()
 
     fun getPlaylistWithTracksFlow(playlistId: Long): Flow<PlaylistWithTracks?> =
         playlistDao.getPlaylistWithTracksFlow(playlistId)

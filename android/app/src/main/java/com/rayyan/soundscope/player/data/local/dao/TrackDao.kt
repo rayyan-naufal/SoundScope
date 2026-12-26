@@ -29,11 +29,17 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE id = :id")
     suspend fun getTrackById(id: Long): TrackEntity?
 
+    @Query("SELECT * FROM tracks WHERE id IN (:ids)")
+    suspend fun getTracksByIds(ids: List<Long>): List<TrackEntity>
+
     @Query("SELECT * FROM tracks WHERE id = :id")
     fun getTrackByIdFlow(id: Long): Flow<TrackEntity?>
 
     @Query("SELECT * FROM tracks WHERE filePath = :filePath LIMIT 1")
     suspend fun getTrackByPath(filePath: String): TrackEntity?
+
+    @Query("SELECT * FROM tracks WHERE filePath IN (:filePaths)")
+    suspend fun getTracksByPaths(filePaths: List<String>): List<TrackEntity>
 
     @Query("SELECT * FROM tracks WHERE isLiked = 1 ORDER BY title COLLATE NOCASE ASC")
     fun getLikedTracksFlow(): Flow<List<TrackEntity>>

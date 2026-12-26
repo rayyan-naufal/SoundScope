@@ -9,21 +9,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rayyan.soundscope.player.data.taxonomy.GenreTaxonomy
-import com.rayyan.soundscope.player.ui.theme.TempoFastBorder
+import com.rayyan.soundscope.player.ui.theme.ColorAi
+import com.rayyan.soundscope.player.ui.theme.ColorAiDim
 import com.rayyan.soundscope.player.ui.theme.TempoFastColor
 import com.rayyan.soundscope.player.ui.theme.TempoFastDim
-import com.rayyan.soundscope.player.ui.theme.TempoMidBorder
 import com.rayyan.soundscope.player.ui.theme.TempoMidColor
 import com.rayyan.soundscope.player.ui.theme.TempoMidDim
-import com.rayyan.soundscope.player.ui.theme.TempoSlowBorder
 import com.rayyan.soundscope.player.ui.theme.TempoSlowColor
 import com.rayyan.soundscope.player.ui.theme.TempoSlowDim
-import com.rayyan.soundscope.player.ui.theme.TempoVeryFastBorder
 import com.rayyan.soundscope.player.ui.theme.TempoVeryFastColor
 import com.rayyan.soundscope.player.ui.theme.TempoVeryFastDim
 import com.rayyan.soundscope.player.ui.theme.soundScopeColors
@@ -38,21 +37,23 @@ fun GenreBadge(
     onClick: (() -> Unit)? = null
 ) {
     val colors = soundScopeColors()
-    val resolvedBg = backgroundColor ?: if (colors.isLight) Color(0x0D000000) else Color(0x0FFFFFFF)
-    val resolvedBorder = borderColor ?: if (colors.isLight) Color(0x1F000000) else Color(0x1AFFFFFF)
+    val shape = RoundedCornerShape(999.dp)
+    val resolvedBg = backgroundColor ?: colors.surfaceElevated
+    val resolvedBorder = borderColor ?: colors.borderSubtle
     val resolvedText = textColor ?: colors.textSecondary
-    val clickModifier = if (onClick != null) modifier.clickable(onClick = onClick) else modifier
 
     Box(
-        modifier = clickModifier
-            .background(resolvedBg, RoundedCornerShape(4.dp))
-            .border(1.dp, resolvedBorder, RoundedCornerShape(4.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+        modifier = modifier
+            .clip(shape)
+            .background(resolvedBg)
+            .border(0.75.dp, resolvedBorder, shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 9.dp, vertical = 3.dp)
     ) {
         Text(
             text = text,
             color = resolvedText,
-            fontSize = 10.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1
         )
@@ -66,41 +67,36 @@ fun TempoBadge(
     onClick: (() -> Unit)? = null
 ) {
     val colors = soundScopeColors()
-    val (label, bg, border, text) = when {
-        GenreTaxonomy.matchTempo(tempo, "Very Fast") -> Quadruple(
-            "🔥 $tempo",
+    val (bg, border, text) = when {
+        GenreTaxonomy.matchTempo(tempo, "Very Fast") -> Triple(
             TempoVeryFastDim,
-            TempoVeryFastBorder,
+            TempoVeryFastColor.copy(alpha = 0.22f),
             if (colors.isLight) Color(0xFFDC2626) else TempoVeryFastColor
         )
-        GenreTaxonomy.matchTempo(tempo, "Fast") -> Quadruple(
-            "⚡ $tempo",
+        GenreTaxonomy.matchTempo(tempo, "Fast") -> Triple(
             TempoFastDim,
-            TempoFastBorder,
+            TempoFastColor.copy(alpha = 0.22f),
             if (colors.isLight) Color(0xFFD97706) else TempoFastColor
         )
-        GenreTaxonomy.matchTempo(tempo, "Mid-tempo") -> Quadruple(
-            "🚶 $tempo",
+        GenreTaxonomy.matchTempo(tempo, "Mid-tempo") -> Triple(
             TempoMidDim,
-            TempoMidBorder,
+            TempoMidColor.copy(alpha = 0.22f),
             if (colors.isLight) Color(0xFF059669) else TempoMidColor
         )
-        GenreTaxonomy.matchTempo(tempo, "Slow") -> Quadruple(
-            "🐢 $tempo",
+        GenreTaxonomy.matchTempo(tempo, "Slow") -> Triple(
             TempoSlowDim,
-            TempoSlowBorder,
+            TempoSlowColor.copy(alpha = 0.22f),
             if (colors.isLight) Color(0xFF0284C7) else TempoSlowColor
         )
-        else -> Quadruple(
-            tempo,
-            if (colors.isLight) Color(0x0D000000) else Color(0x0FFFFFFF),
-            if (colors.isLight) Color(0x1F000000) else Color(0x1AFFFFFF),
+        else -> Triple(
+            colors.surfaceElevated,
+            colors.borderSubtle,
             colors.textSecondary
         )
     }
 
     GenreBadge(
-        text = label,
+        text = tempo,
         modifier = modifier,
         backgroundColor = bg,
         borderColor = border,
@@ -117,13 +113,11 @@ fun MoodBadge(
 ) {
     val colors = soundScopeColors()
     GenreBadge(
-        text = "✨ $mood",
+        text = mood,
         modifier = modifier,
-        backgroundColor = Color(0x26A855F7),
-        borderColor = Color(0x59A855F7),
-        textColor = if (colors.isLight) Color(0xFF7E22CE) else Color(0xFFD8B4FE),
+        backgroundColor = ColorAiDim,
+        borderColor = ColorAi.copy(alpha = 0.22f),
+        textColor = if (colors.isLight) Color(0xFF4F46E5) else ColorAi,
         onClick = onClick
     )
 }
-
-private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)

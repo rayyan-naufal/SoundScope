@@ -8,14 +8,24 @@ import com.rayyan.soundscope.player.data.local.entity.PlaylistEntity
 import com.rayyan.soundscope.player.data.local.entity.TrackEntity
 import com.rayyan.soundscope.player.data.repository.MusicRepository
 import com.rayyan.soundscope.player.data.scanner.LocalAudioScanner
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+data class PlaylistSummary(
+    val playlist: PlaylistEntity,
+    val trackCount: Int,
+    val totalDurationMs: Long,
+    val coverUris: List<String>
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaylistViewModel(application: Application) : AndroidViewModel(application) {
@@ -30,6 +40,20 @@ class PlaylistViewModel(application: Application) : AndroidViewModel(application
     val playlists: StateFlow<List<PlaylistEntity>> = repository.getAllPlaylistsFlow()
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
+    val playlistSummaries: StateFlow<List<PlaylistSummary>> = repository.getAllPlaylistsWithTracksFlow()
+        .map { list ->
+            list.map { pwt ->
+                PlaylistSummary(
+                    playlist = pwt.playlist,
+                    trackCount = pwt.tracks.size,
+                    totalDurationMs = pwt.tracks.sumOf { it.durationMs },
+                    coverUris = LibraryViewModel.extractCollageCovers(pwt.tracks)
+                )
+            }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
     val selectedPlaylistId = MutableStateFlow<Long?>(null)
 
     val currentPlaylistTracks: StateFlow<List<TrackEntity>> = selectedPlaylistId.flatMapLatest { id ->
@@ -39,6 +63,11 @@ class PlaylistViewModel(application: Application) : AndroidViewModel(application
             flowOf(emptyList())
         }
     }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val currentPlaylistCoverUris: StateFlow<List<String>> = currentPlaylistTracks
+        .map { tracks -> LibraryViewModel.extractCollageCovers(tracks) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     fun createPlaylist(name: String, description: String = "") {
         if (name.isBlank()) return

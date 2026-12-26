@@ -251,4 +251,69 @@ class LibraryEngineTest {
             LibraryViewModel.sortTracks(library, TrackSortBy.PLAY_COUNT, SortOrder.DESC).map { it.id }
         )
     }
+
+    @Test
+    fun collageCovers_bucketsDurationAndAudioSpecHelpers() {
+        val t1 = track(1, parentGenre = "Pop", decade = "2020s").copy(
+            albumId = 10L,
+            coverUriString = "content://cover/10",
+            fileName = "song.flac",
+            bitrate = 940
+        )
+        val t2 = track(2, parentGenre = "Pop", decade = "2020s").copy(
+            albumId = 10L, // duplicate albumId must be deduplicated
+            coverUriString = "content://cover/10",
+            fileName = "song2.mp3",
+            bitrate = 320
+        )
+        val t3 = track(3, parentGenre = "Rock", decade = "1990s").copy(
+            albumId = 20L,
+            coverUriString = "content://cover/20",
+            fileName = "song3.m4a",
+            bitrate = 0
+        )
+        val t4 = track(4, parentGenre = "Rock", decade = "1990s").copy(
+            albumId = 30L,
+            coverUriString = "content://cover/30",
+            fileName = "noext",
+            bitrate = 256
+        )
+        val t5 = track(5, parentGenre = "Jazz", decade = "1980s").copy(
+            albumId = 40L,
+            coverUriString = "content://cover/40"
+        )
+        val t6 = track(6, parentGenre = "Jazz", decade = "1980s").copy(
+            albumId = 50L,
+            coverUriString = "content://cover/50"
+        )
+        val tNull = track(7).copy(albumId = 0L, coverUriString = null)
+
+        val covers = LibraryViewModel.extractCollageCovers(listOf(tNull, t1, t2, t3, t4, t5, t6))
+        assertEquals(
+            listOf("content://cover/10", "content://cover/20", "content://cover/30", "content://cover/40"),
+            covers
+        )
+
+        val mixes = LibraryViewModel.computeSmartMixes(listOf(t1, t2, t3, t4, t5, t6))
+        assertTrue(mixes.isNotEmpty())
+        assertTrue(mixes.all { it.coverUris.size <= 4 && it.coverUris.all(String::isNotBlank) })
+
+        val genreBuckets = LibraryViewModel.computeParentGenreBuckets(listOf(t1, t2, t3, t4, t5))
+        assertEquals("Pop", genreBuckets[0].name)
+        assertEquals(2, genreBuckets[0].trackCount)
+        assertEquals("content://cover/10", genreBuckets[0].coverUri)
+
+        val decadeBuckets = LibraryViewModel.computeDecadeBuckets(listOf(t1, t3, t5))
+        assertEquals(listOf("2020s", "1990s", "1980s"), decadeBuckets.map { it.name })
+
+        assertEquals("366h 35m", LibraryViewModel.formatTotalDuration((366L * 60 + 35) * 60_000L))
+        assertEquals("42m", LibraryViewModel.formatTotalDuration(42L * 60_000L))
+        assertEquals("2h", LibraryViewModel.formatTotalDuration(2L * 3_600_000L))
+
+        assertEquals("FLAC", t1.fileExtensionLabel())
+        assertEquals("940 kbps", t1.formattedBitrate())
+        assertEquals("FLAC · 940 kbps", t1.audioSpecBadge())
+        assertEquals("M4A", t3.audioSpecBadge())
+        assertEquals("256 kbps", t4.audioSpecBadge())
+    }
 }

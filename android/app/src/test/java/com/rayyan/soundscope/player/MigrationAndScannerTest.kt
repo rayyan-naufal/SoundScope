@@ -306,4 +306,40 @@ class MigrationAndScannerTest {
         id3None.write(bodyNone)
         assertEquals(null, LocalLyricsReader.extractUsltTextFromStream(ByteArrayInputStream(id3None.toByteArray())))
     }
+
+    @Test
+    fun id3v24_dataLengthIndicatorFlagSkippedInScannerAndLyricsReader() {
+        fun writeFrameV24WithDli(out: ByteArrayOutputStream, id: String, payload: ByteArray) {
+            out.write(id.toByteArray(Charsets.US_ASCII))
+            val totalSize = payload.size + 4 // +4 bytes for synchsafe data length indicator
+            writeSynchsafe(out, totalSize)
+            out.write(0) // flags byte 0
+            out.write(0x01) // flags byte 1: Data Length Indicator present
+            writeSynchsafe(out, payload.size)
+            out.write(payload)
+        }
+
+        val frames = ByteArrayOutputStream()
+        writeFrameV24WithDli(frames, "TBPM", byteArrayOf(3) + "128".toByteArray(Charsets.UTF_8))
+        writeFrameV24WithDli(frames, "TCON", byteArrayOf(3) + "House".toByteArray(Charsets.UTF_8))
+        writeFrameV24WithDli(frames, "USLT", byteArrayOf(3) + "eng\u0000[00:02.00]DLI Lyric".toByteArray(Charsets.UTF_8))
+
+        val bodyBytes = frames.toByteArray()
+        val id3 = ByteArrayOutputStream()
+        id3.write("ID3".toByteArray(Charsets.US_ASCII))
+        id3.write(4) // v2.4
+        id3.write(0)
+        id3.write(0)
+        writeSynchsafe(id3, bodyBytes.size)
+        id3.write(bodyBytes)
+
+        val bytes = id3.toByteArray()
+        val tags = LocalAudioScanner.parseId3v2Stream(ByteArrayInputStream(bytes))
+        assertEquals("Fast (~128 BPM)", tags.tempo)
+        assertEquals("House", tags.genre)
+        assertTrue(tags.hasLyrics)
+
+        val uslt = LocalLyricsReader.extractUsltTextFromStream(ByteArrayInputStream(bytes))
+        assertEquals("[00:02.00]DLI Lyric", uslt)
+    }
 }

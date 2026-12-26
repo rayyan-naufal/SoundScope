@@ -7,15 +7,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -30,18 +37,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.rayyan.soundscope.player.data.local.entity.TrackEntity
 import com.rayyan.soundscope.player.ui.i18n.appStrings
-import com.rayyan.soundscope.player.ui.theme.ColorDanger
-import com.rayyan.soundscope.player.ui.theme.ColorLiked
+import com.rayyan.soundscope.player.ui.theme.TabularMonoStyle
 import com.rayyan.soundscope.player.ui.theme.soundScopeColors
 
 @Composable
@@ -63,59 +65,57 @@ fun TrackRowItem(
     val strings = appStrings()
     var showMenu by remember { mutableStateOf(false) }
 
-    val bgColor = if (isCurrentTrack) {
-        colors.surfaceHighlight.copy(alpha = 0.5f)
+    val rowHighlight = if (isCurrentTrack) {
+        if (colors.isLight) colors.primaryDim else colors.bgActive.copy(alpha = 0.72f)
     } else {
         Color.Transparent
+    }
+
+    val subtitle = remember(track.artist, track.album) {
+        val album = track.album.trim()
+        if (album.isNotBlank() && !album.equals("Unknown Album", ignoreCase = true)) {
+            "${track.artist} · $album"
+        } else {
+            track.artist
+        }
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(bgColor, RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(rowHighlight)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .heightIn(min = 62.dp)
+            .padding(start = 8.dp, end = 2.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Album Thumbnail
+        // 48.dp rounded artwork with AnimatedEqualizerBars scrim when current track
         Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(colors.surfaceElevated),
+            modifier = Modifier.size(48.dp),
             contentAlignment = Alignment.Center
         ) {
-            if (track.coverUriString != null) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(track.coverUriString)
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = track.album,
-                    modifier = Modifier.size(48.dp),
-                    contentScale = ContentScale.Crop
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Default.MusicNote,
-                    contentDescription = null,
-                    tint = colors.textTertiary,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+            SoundScopeArtwork(
+                coverUri = track.coverUriString,
+                contentDescription = track.album,
+                modifier = Modifier.size(48.dp),
+                cornerRadius = 8.dp,
+                showBorder = true
+            )
 
-            if (isCurrentTrack && isPlaying) {
+            if (isCurrentTrack) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .background(Color.Black.copy(alpha = 0.45f)),
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.52f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.MusicNote,
-                        contentDescription = "Playing",
-                        tint = colors.primary,
-                        modifier = Modifier.size(20.dp)
+                    AnimatedEqualizerBars(
+                        isPlaying = isPlaying,
+                        color = colors.primary,
+                        modifier = Modifier.size(width = 18.dp, height = 14.dp)
                     )
                 }
             }
@@ -123,70 +123,58 @@ fun TrackRowItem(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        // Track details
-        Column(
-            modifier = Modifier.weight(1f)
-        ) {
+        // Calm, spacious title + artist/album column
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
                 color = if (isCurrentTrack) colors.primary else colors.textPrimary,
-                fontSize = 14.sp,
-                fontWeight = if (isCurrentTrack) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 14.5.sp,
+                fontWeight = if (isCurrentTrack) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-
-            val subtitle = remember(track.artist, track.album) {
-                val album = track.album.trim()
-                if (album.isNotBlank() && !album.equals("Unknown Album", ignoreCase = true)) {
-                    "${track.artist} · $album"
-                } else {
-                    track.artist
-                }
-            }
-
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
                 color = colors.textSecondary,
                 fontSize = 12.sp,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
+                overflow = TextOverflow.Ellipsis
             )
         }
 
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(10.dp))
 
-        // Duration
+        // Subtle liked heart dot (non-intrusive; tap heart or use menu to toggle)
+        if (track.isLiked) {
+            Icon(
+                imageVector = Icons.Rounded.Favorite,
+                contentDescription = null,
+                tint = colors.rose.copy(alpha = 0.90f),
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .size(13.dp)
+            )
+        }
+
+        // Tabular-mono duration
         Text(
             text = formatDuration(track.durationMs),
-            color = colors.textTertiary,
-            fontSize = 11.sp
+            style = TabularMonoStyle,
+            color = if (isCurrentTrack) colors.primary.copy(alpha = 0.88f) else colors.textTertiary,
+            fontSize = 11.5.sp
         )
 
-        // Like button with minimum 48dp touch target
-        IconButton(
-            onClick = { onLikeToggle(!track.isLiked) },
-            modifier = Modifier.size(48.dp)
-        ) {
-            Icon(
-                imageVector = if (track.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                contentDescription = if (track.isLiked) "Remove ${track.title} from favorites" else "Add ${track.title} to favorites",
-                tint = if (track.isLiked) ColorLiked else colors.textTertiary,
-                modifier = Modifier.size(19.dp)
-            )
-        }
-
-        // Options dropdown menu with minimum 48dp touch target
+        // Clean overflow menu
         Box {
             IconButton(
                 onClick = { showMenu = true },
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(42.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.MoreVert,
+                    imageVector = Icons.Rounded.MoreVert,
                     contentDescription = "More options for ${track.title}",
-                    tint = colors.textSecondary,
+                    tint = colors.textTertiary,
                     modifier = Modifier.size(19.dp)
                 )
             }
@@ -194,11 +182,47 @@ fun TrackRowItem(
             DropdownMenu(
                 expanded = showMenu,
                 onDismissRequest = { showMenu = false },
-                modifier = Modifier.background(colors.surfaceElevated)
+                containerColor = colors.surfaceElevated,
+                shape = RoundedCornerShape(12.dp)
             ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (track.isLiked) "${strings.filterLiked} ✓" else strings.filterLiked,
+                            color = if (track.isLiked) colors.rose else colors.textPrimary,
+                            fontWeight = if (track.isLiked) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (track.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = null,
+                            tint = if (track.isLiked) colors.rose else colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    onClick = {
+                        showMenu = false
+                        onLikeToggle(!track.isLiked)
+                    }
+                )
                 if (onStartRadio != null) {
                     DropdownMenuItem(
-                        text = { Text("📻 ${strings.startSongRadio}", color = colors.primary, fontWeight = FontWeight.SemiBold) },
+                        text = {
+                            Text(
+                                text = strings.startSongRadio,
+                                color = colors.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Radio,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
                         onClick = {
                             showMenu = false
                             onStartRadio()
@@ -207,6 +231,14 @@ fun TrackRowItem(
                 }
                 DropdownMenuItem(
                     text = { Text(strings.playNext, color = colors.textPrimary) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
                     onClick = {
                         showMenu = false
                         onPlayNext()
@@ -214,6 +246,14 @@ fun TrackRowItem(
                 )
                 DropdownMenuItem(
                     text = { Text(strings.addToQueue, color = colors.textPrimary) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
                     onClick = {
                         showMenu = false
                         onAddToQueue()
@@ -221,6 +261,14 @@ fun TrackRowItem(
                 )
                 DropdownMenuItem(
                     text = { Text(strings.addToPlaylist, color = colors.textPrimary) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
                     onClick = {
                         showMenu = false
                         onAddToPlaylist()
@@ -229,6 +277,14 @@ fun TrackRowItem(
                 if (onTrackInfo != null) {
                     DropdownMenuItem(
                         text = { Text(strings.trackInfo, color = colors.textPrimary) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
                         onClick = {
                             showMenu = false
                             onTrackInfo()
@@ -237,7 +293,15 @@ fun TrackRowItem(
                 }
                 if (onRemoveFromPlaylist != null) {
                     DropdownMenuItem(
-                        text = { Text(strings.removeFromPlaylist, color = ColorDanger) },
+                        text = { Text(strings.removeFromPlaylist, color = colors.danger) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = colors.danger,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
                         onClick = {
                             showMenu = false
                             onRemoveFromPlaylist()

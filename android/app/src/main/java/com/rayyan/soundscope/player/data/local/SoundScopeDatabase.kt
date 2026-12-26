@@ -55,15 +55,14 @@ abstract class SoundScopeDatabase : RoomDatabase() {
 
         fun getDatabase(context: Context): SoundScopeDatabase {
             return INSTANCE ?: synchronized(this) {
-                val instance = Room.databaseBuilder(
+                INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     SoundScopeDatabase::class.java,
                     "soundscope_player.db"
                 )
                     .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
-                INSTANCE = instance
-                instance
+                    .also { INSTANCE = it }
             }
         }
     }

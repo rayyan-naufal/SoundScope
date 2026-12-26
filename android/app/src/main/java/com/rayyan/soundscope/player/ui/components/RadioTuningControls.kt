@@ -14,11 +14,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,12 +47,11 @@ fun RadioTuningControls(
     val colors = soundScopeColors()
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
-            text = "Match Mode",
-            color = colors.textSecondary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold
+            text = "MATCH MODE",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textTertiary
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -68,15 +67,14 @@ fun RadioTuningControls(
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         Text(
-            text = "Era Rule",
-            color = colors.textSecondary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold
+            text = "ERA RULE",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textTertiary
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -102,24 +100,25 @@ fun CompactChoiceChip(
     modifier: Modifier = Modifier
 ) {
     val colors = soundScopeColors()
-    val selectedTextColor = if (colors.isLight) Color.White else Color(0xFF101114)
+    val shape = RoundedCornerShape(999.dp)
+    val bg = if (selected) colors.primary else colors.surfaceElevated
+    val fg = if (selected) colors.onPrimary else colors.textPrimary
+
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) colors.primary else colors.surfaceElevated)
-            .border(
-                1.dp,
-                if (selected) colors.primary else colors.border,
-                RoundedCornerShape(16.dp)
+            .clip(shape)
+            .background(bg)
+            .then(
+                if (selected) Modifier else Modifier.border(0.75.dp, colors.borderSubtle, shape)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 13.dp, vertical = 7.dp)
     ) {
         Text(
             text = label,
-            color = if (selected) selectedTextColor else colors.textPrimary,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            color = fg,
+            fontSize = 12.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
         )
     }
 }

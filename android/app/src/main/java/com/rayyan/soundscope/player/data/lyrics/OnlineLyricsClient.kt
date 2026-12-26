@@ -1,5 +1,6 @@
 package com.rayyan.soundscope.player.data.lyrics
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -114,6 +115,8 @@ class OnlineLyricsClient(
                 candidates = ranked,
                 errorMessage = null
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             LyricsSearchResult(
                 query = query,
@@ -172,6 +175,8 @@ class OnlineLyricsClient(
                 plain = parsed.plain,
                 errorMessage = null
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             OnlineLyricsResult(
                 provider = provider,
@@ -460,7 +465,22 @@ class OnlineLyricsClient(
 
     private fun readStream(conn: HttpURLConnection): String {
         val stream = (if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream) ?: return ""
-        return BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+        return BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
+            val sb = StringBuilder()
+            val buf = CharArray(4096)
+            var total = 0
+            while (true) {
+                val read = reader.read(buf)
+                if (read <= 0) break
+                val allowed = minOf(read, MAX_RESPONSE_CHARS - total)
+                if (allowed > 0) {
+                    sb.append(buf, 0, allowed)
+                    total += allowed
+                }
+                if (total >= MAX_RESPONSE_CHARS) break
+            }
+            sb.toString()
+        }
     }
 
     private fun formatHttpError(provider: String, statusCode: Int, retryAfter: String?): String {
@@ -474,11 +494,12 @@ class OnlineLyricsClient(
     }
 
     companion object {
-        const val SOUND_SCOPE_UA = "SoundScope v1.2.0 (https://github.com/rayyan-naufal/SoundScope)"
+        const val SOUND_SCOPE_UA = "SoundScope v1.4.0 (https://github.com/rayyan-naufal/SoundScope)"
         const val BROWSER_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         private const val CONNECT_TIMEOUT_MS = 6_000
         private const val READ_TIMEOUT_MS = 10_000
+        private const val MAX_RESPONSE_CHARS = 1_048_576 // 1M chars (~2 MB) safety cap
 
         private val RE_TITLE_NOISE = Regex(
             "\\s*[\\(\\[]\\s*(?:official(?:\\s+music)?\\s+(?:video|audio)|lyric(?:s)?(?:\\s+video)?|visualizer|audio|video|hd|4k|hq|explicit|clean|remaster(?:ed)?(?:\\s+\\d{4})?|mono|stereo|radio\\s+edit|album\\s+version|single\\s+version)\\s*[\\)\\]]",

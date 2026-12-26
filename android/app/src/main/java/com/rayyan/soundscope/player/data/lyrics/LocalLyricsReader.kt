@@ -57,8 +57,11 @@ class LocalLyricsReader(private val context: Context) {
         return try {
             val audioFile = File(filePath)
             val parent = audioFile.parentFile ?: return null
-            val lrcFile = File(parent, "${audioFile.nameWithoutExtension}.lrc")
-            if (!lrcFile.isFile || !lrcFile.canRead()) return null
+            val lrcFile = File(parent, "${audioFile.nameWithoutExtension}.lrc").takeIf { it.isFile && it.canRead() }
+                ?: File(parent, "${audioFile.nameWithoutExtension}.LRC").takeIf { it.isFile && it.canRead() }
+                ?: return null
+            val len = lrcFile.length()
+            if (len <= 0L || len > MAX_USLT_FRAME_BYTES) return null
             val text = lrcFile.readText(Charsets.UTF_8)
             LrcParser.stripBom(text).takeIf { it.isNotBlank() }
         } catch (_: Exception) {
@@ -145,7 +148,15 @@ class LocalLyricsReader(private val context: Context) {
                 val payload = ByteArray(frameSize)
                 if (!readFully(stream, payload, frameSize)) break
 
-                val decoded = decodeUsltPayload(payload)
+                // ID3v2.4 Data Length Indicator flag (frameHeader[9] bit 0): skip leading 4-byte length
+                val hasDataLenIndicator = majorVersion >= 4 && ((frameHeader[9].toInt() and 0x01) != 0)
+                val effectivePayload = if (hasDataLenIndicator && payload.size > 4) {
+                    payload.copyOfRange(4, payload.size)
+                } else {
+                    payload
+                }
+
+                val decoded = decodeUsltPayload(effectivePayload)
                 if (!decoded.isNullOrBlank()) {
                     return decoded
                 }

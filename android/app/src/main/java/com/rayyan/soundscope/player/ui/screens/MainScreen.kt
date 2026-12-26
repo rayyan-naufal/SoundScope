@@ -4,33 +4,44 @@ import android.app.Activity
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,10 +54,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rayyan.soundscope.player.data.local.entity.TrackEntity
@@ -93,18 +109,9 @@ fun MainScreen(
         }
     }
 
-    // Handle back button when Settings overlay is open
-    BackHandler(enabled = isSettingsOpen && !isNowPlayingExpanded) {
-        isSettingsOpen = false
-    }
-
-    // Handle back button when full-screen player is open
-    BackHandler(enabled = isNowPlayingExpanded) {
-        playerViewModel.setNowPlayingExpanded(false)
-    }
-
-    // Handle root back navigation: return to Home tab first, then double-back to exit
-    BackHandler(enabled = !isNowPlayingExpanded && !isSettingsOpen) {
+    // Root back navigation (declared before Scaffold so tab detail BackHandlers inside Scaffold
+    // take precedence over returning to Home / double-back to exit)
+    BackHandler(enabled = !isNowPlayingExpanded && !isSettingsOpen && !isQueueSheetVisible) {
         if (currentTab != NavDestination.Home) {
             currentTab = NavDestination.Home
         } else {
@@ -118,21 +125,80 @@ fun MainScreen(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.background)
+    ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = colors.background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.background)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    // Persistent MiniPlayer bar
+                    // Dismissible playback error banner when Now Playing is collapsed
+                    val playbackError = playerState.playbackError
+                    var displayedPlaybackError by remember { mutableStateOf("") }
+                    if (!playbackError.isNullOrBlank()) {
+                        displayedPlaybackError = playbackError
+                    }
+                    AnimatedVisibility(
+                        visible = !isNowPlayingExpanded && !playbackError.isNullOrBlank(),
+                        enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(tween(180)),
+                        exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(tween(150))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.surfaceElevated)
+                                .background(colors.danger.copy(alpha = 0.16f))
+                                .border(
+                                    1.dp,
+                                    colors.danger.copy(alpha = 0.32f),
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ErrorOutline,
+                                contentDescription = null,
+                                tint = colors.danger,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = displayedPlaybackError,
+                                color = colors.textPrimary,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { playerViewModel.clearPlaybackError() },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = strings.dismiss,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Floating Glass MiniPlayer positioned cleanly above the bottom nav bar
                     AnimatedVisibility(
                         visible = playerState.currentTrack != null,
-                        enter = slideInVertically(initialOffsetY = { it }),
-                        exit = slideOutVertically(targetOffsetY = { it })
+                        enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(tween(200)),
+                        exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(tween(180))
                     ) {
                         playerState.currentTrack?.let { track ->
                             MiniPlayer(
@@ -142,68 +208,35 @@ fun MainScreen(
                                 durationMs = playerState.durationMs,
                                 onTogglePlayPause = { playerViewModel.togglePlayPause() },
                                 onSkipNext = { playerViewModel.skipToNext() },
+                                onPrevious = { playerViewModel.skipToPrevious() },
                                 onLikeToggle = { isLiked -> playerViewModel.toggleLike(track, isLiked) },
                                 onExpand = { playerViewModel.setNowPlayingExpanded(true) }
                             )
                         }
                     }
 
-                    // Bottom Navigation Bar
-                    NavigationBar(
-                        containerColor = colors.background,
-                        tonalElevation = 0.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        NavDestination.bottomNavItems.forEach { destination ->
-                            val isSelected = currentTab == destination
-                            val labelText = when (destination) {
-                                NavDestination.Home -> strings.navHome
-                                NavDestination.Library -> strings.navLibrary
-                                NavDestination.Playlists -> strings.navPlaylists
-                                NavDestination.Search -> strings.navSearch
-                            }
-                            NavigationBarItem(
-                                selected = isSelected,
-                                onClick = { currentTab = destination },
-                                icon = {
-                                    Icon(
-                                        imageVector = destination.icon,
-                                        contentDescription = labelText
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = labelText,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = colors.primary,
-                                    selectedTextColor = colors.primary,
-                                    unselectedIconColor = colors.textTertiary,
-                                    unselectedTextColor = colors.textSecondary,
-                                    indicatorColor = colors.primary.copy(alpha = 0.12f)
-                                )
-                            )
-                        }
-                    }
+                    // Sleek Obsidian Bottom Navigation Bar
+                    ObsidianBottomNavBar(
+                        currentTab = currentTab,
+                        onSelectTab = { currentTab = it }
+                    )
                 }
             }
         ) { innerPadding ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .statusBarsPadding()
+                    .padding(bottom = innerPadding.calculateBottomPadding())
             ) {
                 if (!hasStoragePermission) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 10.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(colors.surfaceElevated)
-                            .border(1.dp, colors.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                            .border(1.dp, colors.primary.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -212,35 +245,35 @@ fun MainScreen(
                             imageVector = Icons.Default.FolderOpen,
                             contentDescription = null,
                             tint = colors.primary,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = strings.permissionRequiredTitle,
                                 color = colors.textPrimary,
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.SemiBold
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = strings.permissionRequiredDesc,
                                 color = colors.textSecondary,
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp
                             )
                         }
                         Spacer(modifier = Modifier.width(4.dp))
                         Button(
                             onClick = onRequestPermission,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = colors.primary,
-                                contentColor = if (colors.isLight) Color.White else Color(0xFF101114)
+                                contentColor = colors.onPrimary
                             )
                         ) {
                             Text(
                                 text = strings.grantPermission,
-                                fontSize = 11.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -307,11 +340,15 @@ fun MainScreen(
             }
         }
 
-        // Settings overlay (above Scaffold, below NowPlayingScreen)
+        // Settings overlay (edge-to-edge above Scaffold, below NowPlayingScreen)
+        // Overlay BackHandlers live after Scaffold in z-order so they beat tab detail BackHandlers.
+        BackHandler(enabled = isSettingsOpen && !isNowPlayingExpanded && !isQueueSheetVisible) {
+            isSettingsOpen = false
+        }
         AnimatedVisibility(
             visible = isSettingsOpen,
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = slideInVertically(initialOffsetY = { it / 10 }) + fadeIn(tween(180)),
+            exit = slideOutVertically(targetOffsetY = { it / 10 }) + fadeOut(tween(160))
         ) {
             SettingsScreen(
                 libraryViewModel = libraryViewModel,
@@ -320,11 +357,15 @@ fun MainScreen(
             )
         }
 
-        // Full-screen Now Playing overlay
+        // Full-screen Now Playing overlay (bleeds edge-to-edge behind status & gesture bars).
+        // Placed right before NowPlayingScreen so its internal showLyricsTab BackHandler still wins on top.
+        BackHandler(enabled = isNowPlayingExpanded && !isQueueSheetVisible) {
+            playerViewModel.setNowPlayingExpanded(false)
+        }
         AnimatedVisibility(
             visible = isNowPlayingExpanded,
-            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(220)),
+            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(200))
         ) {
             NowPlayingScreen(
                 playerViewModel = playerViewModel,
@@ -336,6 +377,9 @@ fun MainScreen(
         }
 
         // Slide-up Queue Bottom Sheet
+        BackHandler(enabled = isQueueSheetVisible) {
+            playerViewModel.setQueueSheetVisible(false)
+        }
         if (isQueueSheetVisible) {
             QueueBottomSheet(
                 playerViewModel = playerViewModel,
@@ -343,7 +387,7 @@ fun MainScreen(
             )
         }
 
-        // Central Add To Playlist Dialog
+        // Central Add To Playlist Dialog / Sheet
         trackForPlaylistDialog?.let { track ->
             AddToPlaylistDialog(
                 track = track,
@@ -360,7 +404,7 @@ fun MainScreen(
             )
         }
 
-        // Central Track Inspector Dialog
+        // Central Track Inspector Bottom Sheet
         trackForInspector?.let { track ->
             TrackInspectorDialog(
                 track = track,
@@ -383,6 +427,104 @@ fun MainScreen(
                     trackForPlaylistDialog = track
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun ObsidianBottomNavBar(
+    currentTab: NavDestination,
+    onSelectTab: (NavDestination) -> Unit
+) {
+    val colors = soundScopeColors()
+    val strings = appStrings()
+    val navBgColor = colors.bgApp.copy(alpha = if (colors.isLight) 0.96f else 0.94f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(navBgColor)
+            .navigationBarsPadding()
+    ) {
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = colors.borderSubtle
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(62.dp)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            NavDestination.bottomNavItems.forEach { destination ->
+                val isSelected = currentTab == destination
+                val labelText = when (destination) {
+                    NavDestination.Home -> strings.navHome
+                    NavDestination.Library -> strings.navLibrary
+                    NavDestination.Playlists -> strings.navPlaylists
+                    NavDestination.Search -> strings.navSearch
+                }
+                val iconTint by animateColorAsState(
+                    targetValue = if (isSelected) colors.primary else colors.textTertiary,
+                    animationSpec = tween(180),
+                    label = "navIconTint"
+                )
+                val labelTint by animateColorAsState(
+                    targetValue = if (isSelected) colors.primary else colors.textSecondary,
+                    animationSpec = tween(180),
+                    label = "navLabelTint"
+                )
+                val dotAlpha by animateFloatAsState(
+                    targetValue = if (isSelected) 1f else 0f,
+                    animationSpec = tween(180),
+                    label = "navDotAlpha"
+                )
+                val interactionSource = remember { MutableInteractionSource() }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(12.dp))
+                        .semantics {
+                            selected = isSelected
+                            role = Role.Tab
+                        }
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = { onSelectTab(destination) }
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = if (isSelected) destination.selectedIcon else destination.unselectedIcon,
+                        contentDescription = labelText,
+                        tint = iconTint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = labelText,
+                        color = labelTint,
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(4.dp)
+                            .alpha(dotAlpha)
+                            .clip(CircleShape)
+                            .background(colors.primary)
+                    )
+                }
+            }
         }
     }
 }

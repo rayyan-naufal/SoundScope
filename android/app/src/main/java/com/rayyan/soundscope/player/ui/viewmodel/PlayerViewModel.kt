@@ -8,6 +8,7 @@ import com.rayyan.soundscope.player.data.local.entity.TrackEntity
 import com.rayyan.soundscope.player.data.lyrics.LocalLyricsReader
 import com.rayyan.soundscope.player.data.lyrics.LrcParser
 import com.rayyan.soundscope.player.data.lyrics.LyricsCandidate
+import com.rayyan.soundscope.player.data.lyrics.LyricsLine
 import com.rayyan.soundscope.player.data.lyrics.LyricsPreferences
 import com.rayyan.soundscope.player.data.lyrics.LyricsProvider
 import com.rayyan.soundscope.player.data.lyrics.OnlineLyricsClient
@@ -36,7 +37,8 @@ data class LyricsUiState(
     val baseOffsetMs: Int = 0,
     val userOffsetMs: Int = 0,
     val offsetMs: Int = 0,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val effectiveLines: List<LyricsLine> = emptyList()
 )
 
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
@@ -73,6 +75,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var lyricsSearchJob: Job? = null
 
     init {
+        playerManager.trackResolver = { ids ->
+            repository.getTracksByIds(ids)
+        }
         playerManager.onTrackPlayed = { track ->
             viewModelScope.launch {
                 repository.recordTrackPlay(track.id)
@@ -153,6 +158,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         playerManager.clearQueue()
     }
 
+    fun clearPlaybackError() {
+        playerManager.clearPlaybackError()
+    }
+
     fun setNowPlayingExpanded(expanded: Boolean) {
         _isNowPlayingExpanded.value = expanded
     }
@@ -176,12 +185,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun loadLyricsForTrack(
         track: TrackEntity,
-        provider: LyricsProvider = _lyricsState.value.activeProvider,
+        provider: LyricsProvider = _defaultLyricsProvider.value,
         forceRefresh: Boolean = false
     ) {
         val cur = _lyricsState.value
         val sameTrackSameProvider = cur.trackId == track.id && cur.result?.provider == provider && cur.result.hasLyrics
         if (!forceRefresh && sameTrackSameProvider && cur.errorMessage == null) {
+            return
+        }
+        // Avoid cancelling an identical in-flight fetch on recomposition
+        if (!forceRefresh && cur.trackId == track.id && cur.activeProvider == provider && cur.isLoading) {
             return
         }
 
@@ -202,6 +215,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             _lyricsState.update {
                 val sameTrack = it.trackId == track.id
                 val keptBase = if (sameTrack) it.baseOffsetMs else 0
+                val keptResult = if (sameTrack) it.result else null
+                val effectiveOffset = resolveEffectiveOffsetMs(keptBase, savedUserOffset)
                 it.copy(
                     trackId = track.id,
                     activeProvider = provider,
@@ -209,8 +224,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     errorMessage = null,
                     baseOffsetMs = keptBase,
                     userOffsetMs = savedUserOffset,
-                    offsetMs = resolveEffectiveOffsetMs(keptBase, savedUserOffset),
-                    result = if (sameTrack) it.result else null,
+                    offsetMs = effectiveOffset,
+                    result = keptResult,
+                    effectiveLines = computeEffectiveLines(keptResult, effectiveOffset),
                     candidates = if (sameTrack) it.candidates else emptyList(),
                     lastSearchProvider = if (sameTrack) it.lastSearchProvider else null
                 )
@@ -220,17 +236,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val localRes = localLyricsReader.readLocalLyrics(track)
                 if (_lyricsState.value.trackId != track.id) return@launch
                 if (localRes != null && localRes.hasLyrics) {
+                    if (!track.hasLyrics && track.id > 0L) {
+                        repository.updateHasLyrics(track.id, true)
+                    }
                     if (isProviderSwitch) {
                         lyricsPrefs.setDefaultProvider(LyricsProvider.LOCAL)
                         _defaultLyricsProvider.value = LyricsProvider.LOCAL
                     }
                     _lyricsState.update {
+                        val effectiveOffset = resolveEffectiveOffsetMs(localRes.baseOffsetMs, it.userOffsetMs)
                         it.copy(
                             activeProvider = LyricsProvider.LOCAL,
                             isLoading = false,
                             result = localRes,
                             baseOffsetMs = localRes.baseOffsetMs,
-                            offsetMs = resolveEffectiveOffsetMs(localRes.baseOffsetMs, it.userOffsetMs),
+                            offsetMs = effectiveOffset,
+                            effectiveLines = computeEffectiveLines(localRes, effectiveOffset),
                             errorMessage = null
                         )
                     }
@@ -241,14 +262,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     } else {
                         baseError
                     }
+                    val revertedResult = if (isProviderSwitch) previousResult else _lyricsState.value.result
                     val revertedBase = if (isProviderSwitch) (previousResult?.baseOffsetMs ?: 0) else _lyricsState.value.baseOffsetMs
                     _lyricsState.update {
+                        val effectiveOffset = resolveEffectiveOffsetMs(revertedBase, it.userOffsetMs)
                         it.copy(
                             activeProvider = if (isProviderSwitch) revertProvider else LyricsProvider.LOCAL,
                             isLoading = false,
-                            result = if (isProviderSwitch) previousResult else it.result,
+                            result = revertedResult,
                             baseOffsetMs = revertedBase,
-                            offsetMs = resolveEffectiveOffsetMs(revertedBase, it.userOffsetMs),
+                            offsetMs = effectiveOffset,
+                            effectiveLines = computeEffectiveLines(revertedResult, effectiveOffset),
                             errorMessage = msg
                         )
                     }
@@ -270,13 +294,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val localFallback = localLyricsReader.readLocalLyrics(track)
                 if (_lyricsState.value.trackId != track.id) return@launch
                 if (localFallback != null && localFallback.hasLyrics) {
+                    if (!track.hasLyrics && track.id > 0L) {
+                        repository.updateHasLyrics(track.id, true)
+                    }
                     _lyricsState.update {
+                        val effectiveOffset = resolveEffectiveOffsetMs(localFallback.baseOffsetMs, it.userOffsetMs)
                         it.copy(
                             activeProvider = LyricsProvider.LOCAL,
                             isLoading = false,
                             result = localFallback,
                             baseOffsetMs = localFallback.baseOffsetMs,
-                            offsetMs = resolveEffectiveOffsetMs(localFallback.baseOffsetMs, it.userOffsetMs),
+                            offsetMs = effectiveOffset,
+                            effectiveLines = computeEffectiveLines(localFallback, effectiveOffset),
                             errorMessage = null
                         )
                     }
@@ -290,14 +319,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 } else {
                     "${provider.label}: ${fetched.errorMessage}"
                 }
+                val revertedResult = if (isProviderSwitch) previousResult else _lyricsState.value.result
                 val revertedBase = if (isProviderSwitch) (previousResult?.baseOffsetMs ?: 0) else _lyricsState.value.baseOffsetMs
                 _lyricsState.update {
+                    val effectiveOffset = resolveEffectiveOffsetMs(revertedBase, it.userOffsetMs)
                     it.copy(
                         activeProvider = if (isProviderSwitch) revertProvider else provider,
                         isLoading = false,
-                        result = if (isProviderSwitch) previousResult else it.result,
+                        result = revertedResult,
                         baseOffsetMs = revertedBase,
-                        offsetMs = resolveEffectiveOffsetMs(revertedBase, it.userOffsetMs),
+                        offsetMs = effectiveOffset,
+                        effectiveLines = computeEffectiveLines(revertedResult, effectiveOffset),
                         errorMessage = msg
                     )
                 }
@@ -310,12 +342,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             _lyricsState.update {
+                val effectiveOffset = resolveEffectiveOffsetMs(fetched.baseOffsetMs, it.userOffsetMs)
                 it.copy(
                     activeProvider = provider,
                     isLoading = false,
                     result = fetched,
                     baseOffsetMs = fetched.baseOffsetMs,
-                    offsetMs = resolveEffectiveOffsetMs(fetched.baseOffsetMs, it.userOffsetMs),
+                    offsetMs = effectiveOffset,
+                    effectiveLines = computeEffectiveLines(fetched, effectiveOffset),
                     errorMessage = null
                 )
             }
@@ -406,12 +440,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             if (fetched.errorMessage != null) {
                 val revertedBase = previousResult?.baseOffsetMs ?: 0
                 _lyricsState.update {
+                    val effectiveOffset = resolveEffectiveOffsetMs(revertedBase, it.userOffsetMs)
                     it.copy(
                         activeProvider = revertProvider,
                         isLoading = false,
                         result = previousResult,
                         baseOffsetMs = revertedBase,
-                        offsetMs = resolveEffectiveOffsetMs(revertedBase, it.userOffsetMs),
+                        offsetMs = effectiveOffset,
+                        effectiveLines = computeEffectiveLines(previousResult, effectiveOffset),
                         errorMessage = "${candidate.provider.label} failed (${fetched.errorMessage}) — reverted to ${revertProvider.label}"
                     )
                 }
@@ -423,12 +459,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 _defaultLyricsProvider.value = candidate.provider
             }
             _lyricsState.update {
+                val effectiveOffset = resolveEffectiveOffsetMs(fetched.baseOffsetMs, it.userOffsetMs)
                 it.copy(
                     activeProvider = candidate.provider,
                     isLoading = false,
                     result = fetched,
                     baseOffsetMs = fetched.baseOffsetMs,
-                    offsetMs = resolveEffectiveOffsetMs(fetched.baseOffsetMs, it.userOffsetMs),
+                    offsetMs = effectiveOffset,
+                    effectiveLines = computeEffectiveLines(fetched, effectiveOffset),
                     errorMessage = null
                 )
             }
@@ -437,28 +475,39 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun nudgeLyricsOffset(track: TrackEntity, deltaMs: Int) {
         val cur = _lyricsState.value
-        val nextUser = (cur.userOffsetMs + deltaMs).coerceIn(
+        val baseUser = if (cur.trackId == track.id) cur.userOffsetMs else track.lyricsOffsetMs
+        val nextUser = (baseUser + deltaMs).coerceIn(
             LrcParser.MIN_OFFSET_MS,
             LrcParser.MAX_OFFSET_MS
         )
-        _lyricsState.update {
-            it.copy(
-                userOffsetMs = nextUser,
-                offsetMs = resolveEffectiveOffsetMs(it.baseOffsetMs, nextUser)
-            )
+        if (cur.trackId == track.id) {
+            _lyricsState.update {
+                val effectiveOffset = resolveEffectiveOffsetMs(it.baseOffsetMs, nextUser)
+                it.copy(
+                    userOffsetMs = nextUser,
+                    offsetMs = effectiveOffset,
+                    effectiveLines = computeEffectiveLines(it.result, effectiveOffset)
+                )
+            }
         }
+        playerManager.updateTrackLyricsOffset(track.id, nextUser)
         viewModelScope.launch {
             repository.updateLyricsOffset(track.id, nextUser)
         }
     }
 
     fun resetLyricsOffset(track: TrackEntity) {
-        _lyricsState.update {
-            it.copy(
-                userOffsetMs = 0,
-                offsetMs = resolveEffectiveOffsetMs(it.baseOffsetMs, 0)
-            )
+        if (_lyricsState.value.trackId == track.id) {
+            _lyricsState.update {
+                val effectiveOffset = resolveEffectiveOffsetMs(it.baseOffsetMs, 0)
+                it.copy(
+                    userOffsetMs = 0,
+                    offsetMs = effectiveOffset,
+                    effectiveLines = computeEffectiveLines(it.result, effectiveOffset)
+                )
+            }
         }
+        playerManager.updateTrackLyricsOffset(track.id, 0)
         viewModelScope.launch {
             repository.updateLyricsOffset(track.id, 0)
         }
@@ -477,6 +526,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             return (baseOffsetMs.toLong() + userOffsetMs.toLong())
                 .coerceIn(LrcParser.MIN_OFFSET_MS.toLong(), LrcParser.MAX_OFFSET_MS.toLong())
                 .toInt()
+        }
+
+        internal fun computeEffectiveLines(result: OnlineLyricsResult?, offsetMs: Int): List<LyricsLine> {
+            if (result == null || result.baseLines.isEmpty()) return emptyList()
+            return if (result.synced) {
+                LrcParser.applyOffset(result.baseLines, offsetMs)
+            } else {
+                result.baseLines
+            }
         }
     }
 }
